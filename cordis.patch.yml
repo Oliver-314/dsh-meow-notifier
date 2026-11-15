@@ -1,0 +1,5 @@
+# MeoW notifier bundle: one Host row that watches agent activity, registers the
+# browser settings routes, and pushes through the MeoW API.
+- insert:
+    - id: meow-notify
+      name: 'dsh-meow-notifier'

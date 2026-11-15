@@ -1,0 +1,58 @@
+{
+  "name": "dsh-meow-notifier",
+  "version": "1.1.0",
+  "description": "Push DeepSeek Harness task completion, approval, and question alerts to your phone through MeoW",
+  "type": "module",
+  "main": "host.js",
+  "exports": {
+    ".": "./host.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "host.js",
+    "client.js",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "icon.svg",
+    "README.md",
+    "LICENSE"
+  ],
+  "keywords": [
+    "deepseek",
+    "harness",
+    "dsh",
+    "dsh-plugin",
+    "meow",
+    "push",
+    "notification",
+    "notify"
+  ],
+  "author": "Oliver-314",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Oliver-314/dsh-MeoW-notifier.git"
+  },
+  "homepage": "https://github.com/Oliver-314/dsh-MeoW-notifier#readme",
+  "bugs": {
+    "url": "https://github.com/Oliver-314/dsh-MeoW-notifier/issues"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "test": "node test/host.test.mjs && node test/style.test.mjs && node test/client.test.mjs",
+    "build:npm": "node scripts/build-npm-package.mjs ../npm"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true
+    }
+  }
+}

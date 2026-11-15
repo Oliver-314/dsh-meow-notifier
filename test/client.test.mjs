@@ -1,0 +1,140 @@
+/**
+ * Render smoke test for the MeoW settings page, run outside a browser.
+ *
+ * It loads the real client bundle with a tiny React stand-in, calls `apply`
+ * with fake Client services, renders the registered page component from a
+ * preloaded state, and checks the visible copy. Hooks are shallow: this proves
+ * the component tree builds and the copy resolves, not browser behavior.
+ *
+ * Run: node test/client.test.mjs
+ */
+import assert from 'node:assert/strict'
+
+let loaded
+globalThis.window = {
+  __ModuleLoader__: {
+    load(options) {
+      loaded = options
+    },
+  },
+}
+
+await import('../client.js')
+assert.ok(loaded, 'the bundle registers a module factory')
+assert.equal(loaded.id, 'dsh-meow-notifier')
+
+const React = {
+  createElement(type, props, ...children) {
+    const merged = { ...(props ?? {}) }
+    if (children.length > 0) merged.children = children.length === 1 ? children[0] : children
+    return { type, props: merged, children }
+  },
+  useState(initial) {
+    if (stateQueue.length > 0) return [stateQueue.shift(), () => {}]
+    return [typeof initial === 'function' ? initial() : initial, () => {}]
+  },
+  useEffect() {},
+  useCallback(callback) {
+    return callback
+  },
+}
+
+let stateQueue = []
+
+const module = loaded.factory((name) => {
+  if (name === 'react') return React
+  throw new Error(`unexpected require: ${name}`)
+})
+
+assert.equal(typeof module.apply, 'function')
+assert.deepEqual(module.inject, ['slots', 'locale'])
+
+const zh = (key) => key
+let registration
+
+const ctx = {
+  locale: {
+    register: () => () => {},
+    bind: () => zh,
+    getLocale: () => ({ id: 'zh' }),
+  },
+  slots: {
+    inject(name, callback) {
+      assert.equal(name, 'plugins.bundle.config')
+      callback()
+      return () => {}
+    },
+    register(options, component) {
+      registration = { options, component }
+      return () => {}
+    },
+  },
+  effect: (callback) => {
+    const dispose = callback()
+    return typeof dispose === 'function' ? dispose : () => {}
+  },
+}
+
+module.apply(ctx)
+
+assert.ok(registration, 'a bundle configuration page is registered')
+assert.equal(registration.options.key, 'dsh-meow-notifier')
+assert.equal(registration.options.name, 'plugins.bundle.config')
+
+const saved = { nickname: '小明', category: 'DSH', notifyDone: true, notifyApproval: true, notifyQuestion: false, messageStyle: 'compact' }
+const meta = { diagnostics: { lastSend: { at: Date.now(), ok: true, detail: '发送成功' } }, url: 'https://example.com' }
+stateQueue = ['ready', saved, saved, meta, '', null]
+
+const tree = registration.component({ view: 'page' })
+
+const text = []
+function flatten(node) {
+  if (node === null || node === undefined || node === false) return
+  if (Array.isArray(node)) {
+    for (const child of node) flatten(child)
+    return
+  }
+  if (typeof node === 'string' || typeof node === 'number') {
+    text.push(String(node))
+    return
+  }
+  if (typeof node.type === 'function') {
+    flatten(node.type(node.props))
+    return
+  }
+  if (node.type === 'input') text.push(String(node.props.value ?? ''))
+  if (node.props?.role === 'switch') text.push(`switch=${String(node.props['aria-checked'])}`)
+  if (node.props?.children !== undefined) flatten(node.props.children)
+  else for (const child of node.children ?? []) flatten(child)
+}
+flatten(tree)
+
+const joined = text.join(' | ')
+console.log(joined)
+
+for (const expected of [
+  'MeoW 昵称',
+  '小明',
+  '通知分类',
+  'DSH',
+  '任务完成时',
+  '需要你确认时',
+  'AI 向你提问时',
+  'switch=true',
+  'switch=false',
+  '消息格式',
+  '完整版',
+  '精简版',
+  '仅状态',
+  '保存',
+  '发送测试通知',
+  '最近一次通知',
+]) {
+  assert.ok(joined.includes(expected), `missing ${expected}`)
+}
+
+// The summary render must not duplicate the form.
+stateQueue = []
+assert.equal(registration.component({ view: 'summary' }), null)
+
+console.log('\nclient render smoke test passed')

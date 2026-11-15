@@ -1,0 +1,65 @@
+name: Bug report
+description: Something did not work as expected
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the report. Please do not include your MeoW nickname or any
+        session content you consider private.
+  - type: input
+    id: dsh-version
+    attributes:
+      label: DeepSeek Harness version
+      description: The version shown in the app or by `dsh --version`.
+      placeholder: 0.2.1-rc.5
+    validations:
+      required: true
+  - type: input
+    id: plugin-version
+    attributes:
+      label: dsh-meow-notifier version
+      description: Shown on the bundle page under Plugins.
+      placeholder: 1.1.0
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: Operating system
+      placeholder: Windows 11 / macOS 15 / Ubuntu 24.04
+    validations:
+      required: true
+  - type: dropdown
+    id: format
+    attributes:
+      label: Message format
+      options:
+        - compact (default)
+        - full
+        - status only
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open a new session
+        2. Ask the agent to run a task
+        3. Wait for it to finish
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behaviour
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behaviour
+      description: Include the "last notification" line from the plugin settings page.
+    validations:
+      required: true
