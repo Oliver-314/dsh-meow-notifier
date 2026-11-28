@@ -81,8 +81,20 @@ assert.ok(registration, 'a bundle configuration page is registered')
 assert.equal(registration.options.key, 'dsh-meow-notifier')
 assert.equal(registration.options.name, 'plugins.bundle.config')
 
-const saved = { nickname: '小明', category: 'DSH', notifyDone: true, notifyApproval: true, notifyQuestion: false, messageStyle: 'compact' }
-const meta = { diagnostics: { lastSend: { at: Date.now(), ok: true, detail: '发送成功' } }, url: 'https://example.com' }
+const saved = {
+  nickname: '小明',
+  category: 'DSH',
+  barkKey: '',
+  barkServer: '',
+  ntfyTopic: 'dsh-topic',
+  ntfyServer: '',
+  ntfyToken: 'tk_test',
+  notifyDone: true,
+  notifyApproval: true,
+  notifyQuestion: false,
+  messageStyle: 'compact',
+}
+const meta = { diagnostics: { lastSend: { at: Date.now(), ok: true, detail: 'MeoW：成功；ntfy：成功' } }, url: 'https://example.com' }
 stateQueue = ['ready', saved, saved, meta, '', null]
 
 const tree = registration.component({ view: 'page' })
@@ -113,10 +125,18 @@ const joined = text.join(' | ')
 console.log(joined)
 
 for (const expected of [
+  '推送渠道',
   'MeoW 昵称',
   '小明',
   '通知分类',
   'DSH',
+  'Bark（iOS）',
+  '设备 key',
+  'ntfy（Android / 跨平台）',
+  '主题',
+  '访问令牌（可选）',
+  '已填写',
+  '未填写',
   '任务完成时',
   '需要你确认时',
   'AI 向你提问时',

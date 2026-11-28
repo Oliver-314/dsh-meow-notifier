@@ -18,11 +18,30 @@ window.__ModuleLoader__.load({
     const NS = 'meowNotify'
 
     const zh = {
-      lead: 'AI 完成任务、等待你确认或需要你回答时，通过 MeoW 推送到手机。',
+      lead: 'AI 完成任务、等待你确认或需要你回答时，通过 MeoW / Bark / ntfy 推送到手机；填写多个渠道会同时发送。',
+      channels: '推送渠道',
+      meowName: 'MeoW',
+      meowHint: '国内可用的推送服务，按注册昵称发送。',
       nickname: 'MeoW 昵称',
-      nicknameHint: '填写 MeoW App 中注册的昵称；留空则不会发送任何通知。昵称需完全一致，多次输错可能导致 IP 被封禁。',
+      nicknameHint: '填写 MeoW App 中注册的昵称；留空则不通过 MeoW 发送。昵称需完全一致，多次输错可能导致 IP 被封禁。',
       category: '通知分类',
-      categoryHint: '可选，最多 10 个字，例如 DSH。',
+      categoryHint: '可选，最多 10 个字，例如 DSH；Bark 会用它作为通知分组。',
+      barkName: 'Bark（iOS）',
+      barkHint: '在 Bark App 中复制设备 key，也可以直接粘贴 App 里的推送 URL。',
+      barkKey: '设备 key',
+      barkKeyHint: '形如 https://api.day.app/xxxxxxxx 的地址也可以，会自动识别。',
+      barkServer: '服务器地址（可选）',
+      barkServerHint: '自建 Bark 服务器时填写，留空使用 https://api.day.app。',
+      ntfyName: 'ntfy（Android / 跨平台）',
+      ntfyHint: '在 ntfy App 中订阅一个主题，把主题名填在这里；主题相当于密码，请使用不易猜到的名字。',
+      ntfyTopic: '主题',
+      ntfyTopicHint: '也可以粘贴完整地址，例如 https://ntfy.sh/mytopic。',
+      ntfyServer: '服务器地址（可选）',
+      ntfyServerHint: '留空使用 https://ntfy.sh；也可以填写自建服务器。',
+      ntfyToken: '访问令牌（可选）',
+      ntfyTokenHint: '只有受保护的主题才需要，形如 tk_...；令牌只保存在本机。',
+      channelOn: '已填写',
+      channelOff: '未填写',
       events: '通知时机',
       done: '任务完成时',
       doneHint: '一轮工作结束后发送，并附上最后一段回复。',
@@ -43,7 +62,7 @@ window.__ModuleLoader__.load({
       test: '发送测试通知',
       testing: '发送中…',
       saved: '设置已保存。',
-      needNickname: '请先填写 MeoW 昵称。',
+      needChannel: '请至少填写一个推送渠道（MeoW / Bark / ntfy）。',
       testSent: '测试通知已发送，请查看手机。',
       testFailed: '发送失败：{error}',
       saveFailed: '保存失败：{error}',
@@ -53,16 +72,35 @@ window.__ModuleLoader__.load({
       lastSend: '最近一次通知：{text}',
       lastOk: '发送成功',
       lastFail: '失败（{error}）',
-      privacy: '昵称只保存在本机；通知通过 MeoW 官方接口发送。',
+      privacy: '昵称、设备 key 与令牌只保存在本机；通知分别通过各渠道的官方接口发送。',
       dirty: '有未保存的修改',
     }
 
     const en = {
-      lead: 'When the AI finishes a task, waits for your approval, or needs an answer, MeoW pushes it to your phone.',
+      lead: 'When the AI finishes a task, waits for your approval, or needs an answer, MeoW, Bark, or ntfy pushes it to your phone. Every filled-in channel receives each notification.',
+      channels: 'Push channels',
+      meowName: 'MeoW',
+      meowHint: 'A push service reached by the nickname registered in its app.',
       nickname: 'MeoW nickname',
-      nicknameHint: 'The nickname registered in the MeoW app. Leave it blank to disable every notification. It must match exactly; repeated wrong nicknames can get this IP banned.',
+      nicknameHint: 'The nickname registered in the MeoW app. Leave it blank to stop sending through MeoW. It must match exactly; repeated wrong nicknames can get this IP banned.',
       category: 'Notification category',
-      categoryHint: 'Optional, up to 10 characters, for example DSH.',
+      categoryHint: 'Optional, up to 10 characters, for example DSH; Bark uses it as the notification group.',
+      barkName: 'Bark (iOS)',
+      barkHint: 'Copy the device key from the Bark app, or paste the push URL the app shows.',
+      barkKey: 'Device key',
+      barkKeyHint: 'A URL such as https://api.day.app/xxxxxxxx also works and is parsed automatically.',
+      barkServer: 'Server (optional)',
+      barkServerHint: 'Only for a self-hosted Bark server; leave blank for https://api.day.app.',
+      ntfyName: 'ntfy (Android / cross-platform)',
+      ntfyHint: 'Subscribe to a topic in the ntfy app and enter the topic name here. A topic works like a password, so pick an unguessable name.',
+      ntfyTopic: 'Topic',
+      ntfyTopicHint: 'You can also paste a full address such as https://ntfy.sh/mytopic.',
+      ntfyServer: 'Server (optional)',
+      ntfyServerHint: 'Leave blank for https://ntfy.sh, or enter a self-hosted server.',
+      ntfyToken: 'Access token (optional)',
+      ntfyTokenHint: 'Only needed for protected topics, usually tk_...; the token stays on this machine.',
+      channelOn: 'Configured',
+      channelOff: 'Empty',
       events: 'When to notify',
       done: 'Task finished',
       doneHint: 'Sent when a run settles, with the last reply attached.',
@@ -83,7 +121,7 @@ window.__ModuleLoader__.load({
       test: 'Send test notification',
       testing: 'Sending…',
       saved: 'Settings saved.',
-      needNickname: 'Enter your MeoW nickname first.',
+      needChannel: 'Fill in at least one channel (MeoW / Bark / ntfy).',
       testSent: 'Test notification sent. Check your phone.',
       testFailed: 'Send failed: {error}',
       saveFailed: 'Save failed: {error}',
@@ -93,7 +131,7 @@ window.__ModuleLoader__.load({
       lastSend: 'Last notification: {text}',
       lastOk: 'delivered',
       lastFail: 'failed ({error})',
-      privacy: 'The nickname stays on this machine; notifications go through the official MeoW API.',
+      privacy: 'The nickname, device key, and tokens stay on this machine; notifications go through each channel’s official API.',
       dirty: 'Unsaved changes',
     }
 
@@ -119,6 +157,11 @@ window.__ModuleLoader__.load({
 .meow-seg-btn[aria-pressed="true"]{background:var(--dsw-alias-brand-primary);color:#fff}
 .meow-seg-btn:disabled{opacity:.5;cursor:default}
 .meow-seg-hint{margin:0;font-size:12px;line-height:1.5;color:var(--dsw-alias-label-tertiary)}
+.meow-channel{display:flex;flex-direction:column;gap:10px;padding:12px 14px;border:.5px solid var(--dsw-alias-border-l2);border-radius:10px;background:var(--dsw-alias-bg-layer-1)}
+.meow-channel-head{display:flex;align-items:center;gap:8px}
+.meow-channel-title{font-size:13px;font-weight:600;color:var(--dsw-alias-label-primary)}
+.meow-badge{flex:none;font-size:11px;line-height:18px;padding:0 8px;border-radius:999px;border:.5px solid var(--dsw-alias-border-l2);color:var(--dsw-alias-label-tertiary)}
+.meow-badge[data-on="true"]{color:var(--dsw-alias-state-success-primary);border-color:color-mix(in srgb,var(--dsw-alias-state-success-primary) 35%,transparent)}
 .meow-actions{display:flex;align-items:center;gap:10px;margin-top:4px;flex-wrap:wrap}
 .meow-primary{height:32px;padding:0 14px;border:none;border-radius:8px;background:var(--dsw-alias-brand-primary);color:#fff;font:inherit;font-size:13px;cursor:pointer}
 .meow-secondary{height:32px;padding:0 14px;border:.5px solid var(--dsw-alias-border-l2);border-radius:8px;background:transparent;color:var(--dsw-alias-label-primary);font:inherit;font-size:13px;cursor:pointer}
@@ -167,6 +210,16 @@ window.__ModuleLoader__.load({
       if (body && body.ok === false) throw new Error(body.error || `HTTP ${response.status}`)
       if (!response.ok) throw new Error(body?.error || `HTTP ${response.status}`)
       return body
+    }
+
+    /** Whether a channel field has any non-whitespace content. */
+    function filled(value) {
+      return String(value ?? '').trim() !== ''
+    }
+
+    /** Whether at least one push channel is configured. */
+    function anyChannel(state) {
+      return filled(state?.nickname) || filled(state?.barkKey) || filled(state?.ntfyTopic)
     }
 
     /** Keep the Host's own `t` where available and degrade to local copy. */
@@ -219,6 +272,40 @@ window.__ModuleLoader__.load({
           h('div', { className: 'meow-label' }, props.label),
           props.hint ? h('p', { className: 'meow-hint' }, props.hint) : null,
         ),
+        props.children,
+      )
+    }
+
+    /** One labelled input with an optional hint. */
+    function Field(props) {
+      return h('label', { className: 'meow-field' },
+        h('span', { className: 'meow-label' }, props.label),
+        h('input', {
+          className: 'meow-input',
+          type: props.secret === true ? 'password' : 'text',
+          value: props.value ?? '',
+          placeholder: props.placeholder ?? '',
+          maxLength: props.maxLength,
+          autoComplete: 'off',
+          spellCheck: false,
+          disabled: props.disabled === true,
+          onChange: (event) => props.onChange(event.currentTarget.value),
+        }),
+        props.hint ? h('span', { className: 'meow-hint' }, props.hint) : null,
+      )
+    }
+
+    /** One channel card: title, configured badge, hint, and fields. */
+    function Channel(props) {
+      return h('div', { className: 'meow-channel' },
+        h('div', { className: 'meow-channel-head' },
+          h('span', { className: 'meow-channel-title' }, props.title),
+          h('span', {
+            className: 'meow-badge',
+            'data-on': props.active === true,
+          }, props.badge),
+        ),
+        props.hint ? h('p', { className: 'meow-hint' }, props.hint) : null,
         props.children,
       )
     }
@@ -318,10 +405,10 @@ window.__ModuleLoader__.load({
             setBusy('test')
             setNotice(null)
             try {
-              if (!String(draft.nickname ?? '').trim()) throw new Error(t('needNickname'))
+              if (!anyChannel(draft)) throw new Error(t('needChannel'))
               await persist()
               const body = await apiRequest('test', { method: 'POST' })
-              const detail = body?.detail && body.detail !== '发送成功' ? `（${body.detail}）` : ''
+              const detail = body?.detail ? `（${body.detail}）` : ''
               setNotice({ tone: 'ok', text: t('testSent') + detail })
               await refreshMeta()
             } catch (error) {
@@ -351,42 +438,97 @@ window.__ModuleLoader__.load({
           const last = meta?.diagnostics?.lastSend
           const lastText = last
             ? (last.ok === true
-                ? t('lastOk')
-                : t('lastFail', { error: String(last.detail || '').slice(0, 80) }))
+                ? String(last.detail || t('lastOk'))
+                : t('lastFail', { error: String(last.detail || '').slice(0, 120) }))
             : ''
+
+          const channelBadge = (value) => (filled(value) ? t('channelOn') : t('channelOff'))
 
           return h('div', { className: 'meow-page' },
             h('p', { className: 'meow-lead' }, t('lead')),
 
-            h('label', { className: 'meow-field' },
-              h('span', { className: 'meow-label' }, t('nickname')),
-              h('input', {
-                className: 'meow-input',
-                type: 'text',
+            h('div', { className: 'meow-section' }, t('channels')),
+
+            h(Channel, {
+              title: t('meowName'),
+              hint: t('meowHint'),
+              active: filled(draft.nickname),
+              badge: channelBadge(draft.nickname),
+            },
+              h(Field, {
+                label: t('nickname'),
                 value: draft.nickname ?? '',
-                autoComplete: 'off',
-                spellCheck: false,
                 placeholder: 'your-meow-nickname',
+                hint: t('nicknameHint'),
                 disabled,
-                onChange: (event) => setField('nickname', event.currentTarget.value),
+                onChange: (value) => setField('nickname', value),
               }),
-              h('span', { className: 'meow-hint' }, t('nicknameHint')),
+              h(Field, {
+                label: t('category'),
+                value: draft.category ?? '',
+                placeholder: 'DSH',
+                maxLength: 10,
+                hint: t('categoryHint'),
+                disabled,
+                onChange: (value) => setField('category', value),
+              }),
             ),
 
-            h('label', { className: 'meow-field' },
-              h('span', { className: 'meow-label' }, t('category')),
-              h('input', {
-                className: 'meow-input',
-                type: 'text',
-                value: draft.category ?? '',
-                maxLength: 10,
-                autoComplete: 'off',
-                spellCheck: false,
-                placeholder: 'DSH',
+            h(Channel, {
+              title: t('barkName'),
+              hint: t('barkHint'),
+              active: filled(draft.barkKey),
+              badge: channelBadge(draft.barkKey),
+            },
+              h(Field, {
+                label: t('barkKey'),
+                value: draft.barkKey ?? '',
+                placeholder: 'https://api.day.app/your-key',
+                hint: t('barkKeyHint'),
                 disabled,
-                onChange: (event) => setField('category', event.currentTarget.value),
+                onChange: (value) => setField('barkKey', value),
               }),
-              h('span', { className: 'meow-hint' }, t('categoryHint')),
+              h(Field, {
+                label: t('barkServer'),
+                value: draft.barkServer ?? '',
+                placeholder: 'https://api.day.app',
+                hint: t('barkServerHint'),
+                disabled,
+                onChange: (value) => setField('barkServer', value),
+              }),
+            ),
+
+            h(Channel, {
+              title: t('ntfyName'),
+              hint: t('ntfyHint'),
+              active: filled(draft.ntfyTopic),
+              badge: channelBadge(draft.ntfyTopic),
+            },
+              h(Field, {
+                label: t('ntfyTopic'),
+                value: draft.ntfyTopic ?? '',
+                placeholder: 'dsh-notify-8f3k',
+                hint: t('ntfyTopicHint'),
+                disabled,
+                onChange: (value) => setField('ntfyTopic', value),
+              }),
+              h(Field, {
+                label: t('ntfyServer'),
+                value: draft.ntfyServer ?? '',
+                placeholder: 'https://ntfy.sh',
+                hint: t('ntfyServerHint'),
+                disabled,
+                onChange: (value) => setField('ntfyServer', value),
+              }),
+              h(Field, {
+                label: t('ntfyToken'),
+                value: draft.ntfyToken ?? '',
+                placeholder: 'tk_…',
+                secret: true,
+                hint: t('ntfyTokenHint'),
+                disabled,
+                onChange: (value) => setField('ntfyToken', value),
+              }),
             ),
 
             h('div', { className: 'meow-section' }, t('events')),
@@ -442,7 +584,7 @@ window.__ModuleLoader__.load({
               h('button', {
                 type: 'button',
                 className: 'meow-secondary',
-                disabled: disabled || !String(draft.nickname ?? '').trim(),
+                disabled: disabled || !anyChannel(draft),
                 onClick: () => { void test() },
               }, busy === 'test' ? t('testing') : t('test')),
               dirty ? h('span', { className: 'meow-hint' }, t('dirty')) : null,

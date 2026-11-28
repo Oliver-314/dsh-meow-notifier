@@ -9,17 +9,18 @@ There is no build step and no dependency to install. Clone the repository and
 run the tests with Node 22 or newer:
 
 ```bash
-git clone https://github.com/Oliver-314/dsh-MeoW-notifier.git
-cd dsh-MeoW-notifier
+git clone https://github.com/Oliver-314/dsh-meow-notifier.git
+cd dsh-meow-notifier
 npm test
 ```
 
-`npm test` runs three standalone Node scripts:
+`npm test` runs four standalone Node scripts:
 
 | Script | Covers |
 |---|---|
 | `test/host.test.mjs` | Agent events, message composition, rate limiting, send queue |
 | `test/style.test.mjs` | The three message formats and their length budget |
+| `test/channels.test.mjs` | Multi-channel fan-out, priorities, and failure aggregation |
 | `test/client.test.mjs` | Settings page render smoke test with a React stand-in |
 
 ## Trying a change inside DSH
@@ -38,7 +39,7 @@ ESM module cached by Node, so edits to it require a Harness restart.
 
 | File | Responsibility |
 |---|---|
-| `host.js` | Host half: agent events, MeoW API calls, settings routes |
+| `host.js` | Host half: agent events, channel delivery, settings routes |
 | `client.js` | Browser half: the settings form on the bundle page |
 | `cordis.patch.yml` | Bundle row that mounts `host.js` |
 | `locale/*.json` | Plugin list title and description |

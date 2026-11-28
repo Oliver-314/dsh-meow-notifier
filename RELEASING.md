@@ -74,8 +74,8 @@ dsh plugin add dsh-meow-notifier
 
 ## Notes
 
-- The package name is lowercase; the GitHub repository keeps its display
-  casing (`dsh-MeoW-notifier`).
+- The package name and the GitHub repository are both lowercase:
+  `dsh-meow-notifier`.
 - Never publish from a dirty worktree: the generated `npm/` folder should match
   the tagged commit.
 - `engines.dsh` is intentionally not declared: the plugin targets the current

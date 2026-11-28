@@ -1,8 +1,10 @@
 /**
- * MeoW push notifications for DeepSeek Harness.
+ * Push notifications for DeepSeek Harness.
  *
- * Watches three Host signals and forwards them to the MeoW push service
- * (https://www.chuckfang.com/MeoW/api_doc.html):
+ * Watches three Host signals and forwards them to every configured channel:
+ * MeoW (https://www.chuckfang.com/MeoW/api_doc.html), Bark for iOS
+ * (https://bark.day.app), and ntfy for Android / cross-platform
+ * (https://docs.ntfy.sh/publish/):
  *
  * - `agent/status` running -> idle: one turn series finished, report the outcome.
  * - `approval/request`: a tool call is waiting for the user's decision.
@@ -22,6 +24,10 @@ export const name = 'meow-notify'
 
 /** MeoW push API root. */
 const API_ENDPOINT = 'https://api.chuckfang.com'
+/** Bark (iOS) server used when the user leaves the field empty. */
+const BARK_DEFAULT_SERVER = 'https://api.day.app'
+/** ntfy (Android / cross-platform) server used when the field is empty. */
+const NTFY_DEFAULT_SERVER = 'https://ntfy.sh'
 
 /** Route paths claimed on the Host web server. */
 const STATE_PATH = '/meow-notify/api/state'
@@ -50,10 +56,18 @@ const COMPACT_MSG_CHARS = 160
 /** Longest single-sentence excerpt a compact body keeps. */
 const COMPACT_EXCERPT_CHARS = 96
 
+/** ntfy topics are letters, digits, dashes, and underscores, up to 64 chars. */
+const NTFY_TOPIC_PATTERN = /^[-_A-Za-z0-9]{1,64}$/u
+
 /** Out-of-the-box settings. */
 const DEFAULTS = Object.freeze({
   nickname: '',
   category: 'DSH',
+  barkKey: '',
+  barkServer: '',
+  ntfyTopic: '',
+  ntfyServer: '',
+  ntfyToken: '',
   notifyDone: true,
   notifyApproval: true,
   notifyQuestion: true,
@@ -92,6 +106,80 @@ function summarize(value, max) {
 function messageOf(error) {
   if (error instanceof Error && error.message) return error.message
   return String(error)
+}
+
+/**
+ * Normalize a self-hosted server address. An empty input stays empty so the
+ * settings page can show the default as a placeholder.
+ */
+function normalizeServer(value, max = 200) {
+  let text = String(value ?? '').trim()
+  if (!text) return ''
+  if (!/^https?:\/\//iu.test(text)) text = `https://${text}`
+  text = text.replace(/\/+$/u, '')
+  try {
+    const url = new URL(text)
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') return ''
+    text = url.href.replace(/\/+$/u, '')
+  } catch {
+    /* keep the raw text; the sender reports the URL error */
+  }
+  return clampChars(text, max)
+}
+
+/**
+ * Split a Bark field into a device key and a server.
+ *
+ * Users can paste either the bare key or the push URL shown by the Bark app
+ * (`https://api.day.app/<key>`), so both shapes are accepted.
+ */
+function parseBarkTarget(rawKey, rawServer) {
+  const fallback = normalizeServer(rawServer) || BARK_DEFAULT_SERVER
+  let key = String(rawKey ?? '').trim()
+  let server = fallback
+  if (/^https?:\/\//iu.test(key)) {
+    try {
+      const url = new URL(key)
+      server = normalizeServer(rawServer) || `${url.protocol}//${url.host}`
+      key = decodeURIComponent(url.pathname.split('/').filter(Boolean).pop() ?? '')
+    } catch {
+      key = ''
+    }
+  } else if (key.includes('/')) {
+    const parts = key.split('/').filter(Boolean)
+    if (parts.length > 1) {
+      server = normalizeServer(rawServer) || normalizeServer(parts.slice(0, -1).join('/'))
+      key = parts[parts.length - 1]
+    }
+  }
+  key = key.replace(/\s+/gu, '')
+  return { key: clampChars(key, 200), server }
+}
+
+/**
+ * Split an ntfy field into a topic and a server. A full topic URL such as
+ * `https://ntfy.sh/mytopic` is accepted and reduced to its parts.
+ */
+function parseNtfyTarget(rawTopic, rawServer) {
+  const fallback = normalizeServer(rawServer) || NTFY_DEFAULT_SERVER
+  let topic = String(rawTopic ?? '').trim()
+  let server = fallback
+  if (/^https?:\/\//iu.test(topic)) {
+    try {
+      const url = new URL(topic)
+      server = normalizeServer(rawServer) || `${url.protocol}//${url.host}`
+      topic = decodeURIComponent(url.pathname.split('/').filter(Boolean)[0] ?? '')
+    } catch {
+      topic = ''
+    }
+  } else if (topic.includes('/')) {
+    const parts = topic.split('/').filter(Boolean)
+    if (parts.length > 1) {
+      server = normalizeServer(rawServer) || normalizeServer(parts.slice(0, -1).join('/'))
+      topic = parts[parts.length - 1]
+    }
+  }
+  return { topic: topic.replace(/\s+/gu, ''), server }
 }
 
 /** Log without ever letting logging break a notification path. */
@@ -241,9 +329,23 @@ function normalizeState(input) {
   const category = typeof source.category === 'string'
     ? clampChars(source.category.replace(/[\r\n\t]/gu, ' ').trim(), 10)
     : DEFAULTS.category
+  const barkKey = typeof source.barkKey === 'string'
+    ? source.barkKey.replace(/\s+/gu, '').trim().slice(0, 200)
+    : ''
+  const ntfyTopic = typeof source.ntfyTopic === 'string'
+    ? source.ntfyTopic.replace(/\s+/gu, '').trim().slice(0, 200)
+    : ''
+  const ntfyToken = typeof source.ntfyToken === 'string'
+    ? source.ntfyToken.trim().slice(0, 200)
+    : ''
   return {
     nickname,
     category,
+    barkKey,
+    barkServer: normalizeServer(source.barkServer),
+    ntfyTopic,
+    ntfyServer: normalizeServer(source.ntfyServer),
+    ntfyToken,
     notifyDone: source.notifyDone !== false,
     notifyApproval: source.notifyApproval !== false,
     notifyQuestion: source.notifyQuestion !== false,
@@ -254,6 +356,15 @@ function normalizeState(input) {
 // ---------------------------------------------------------------------------
 // Persistence
 // ---------------------------------------------------------------------------
+
+/** Reject settings that would only fail later at send time. */
+function settingsProblem(state) {
+  const { topic } = parseNtfyTarget(state.ntfyTopic, state.ntfyServer)
+  if (topic && !NTFY_TOPIC_PATTERN.test(topic)) {
+    return 'ntfy 主题只能包含字母、数字、连字符和下划线，最长 64 个字符'
+  }
+  return undefined
+}
 
 /** Settings kept in one JSON file under the harness home. */
 class SettingsStore {
@@ -277,7 +388,10 @@ class SettingsStore {
 
   async save(patch) {
     await this.ready
-    this.state = normalizeState({ ...this.state, ...patch })
+    const next = normalizeState({ ...this.state, ...patch })
+    const problem = settingsProblem(next)
+    if (problem) throw new Error(problem)
+    this.state = next
     const snapshot = { ...this.state }
     const write = this.writeChain.then(async () => {
       await mkdir(dirname(this.file), { recursive: true })
@@ -388,8 +502,183 @@ function sessionLabel(session) {
 // Push delivery
 // ---------------------------------------------------------------------------
 
-/** Serial queue that respects MeoW's per-minute and per-hour limits. */
-class MeowNotifier {
+/** POST one notification to the MeoW API. Never throws. */
+async function sendMeow(job, state) {
+  const nickname = String(state.nickname ?? '').trim()
+  if (!nickname) return { ok: false, error: '未填写 MeoW 昵称' }
+  const payload = {
+    title: job.title,
+    msg: job.msg,
+  }
+  if (job.url) payload.url = job.url
+  if (state.category) payload.category = state.category
+  try {
+    const response = await fetch(`${API_ENDPOINT}/${encodeURIComponent(nickname)}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json; charset=utf-8' },
+      body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(10000),
+    })
+    const text = await response.text()
+    let body
+    try {
+      body = JSON.parse(text)
+    } catch {
+      body = undefined
+    }
+    // The transport always answers 200; only the JSON business status decides
+    // success, and the reference contract requires `data: true` as well.
+    if (body && body.status === 200 && body.data === true) {
+      return { ok: true, detail: typeof body.msg === 'string' ? body.msg : '发送成功' }
+    }
+    const error = body && typeof body.msg === 'string' && body.msg
+      ? body.msg.replace(/^发送失败[，,]\s*/u, '')
+      : `HTTP ${response.status}`
+    return { ok: false, error, status: body?.status ?? response.status }
+  } catch (error) {
+    return { ok: false, error: messageOf(error) }
+  }
+}
+
+/** POST one notification to a Bark server (iOS). Never throws. */
+async function sendBark(job, state) {
+  const { key, server } = parseBarkTarget(state.barkKey, state.barkServer)
+  if (!key) return { ok: false, error: '未填写 Bark 设备 key' }
+  const urgent = job.kind === 'approval' || job.kind === 'question'
+  const payload = {
+    device_key: key,
+    title: clampChars(job.title, 100),
+    body: clampChars(job.msg, 1000),
+    // Bark groups notifications by `group` in its notification list.
+    group: state.category || undefined,
+    level: urgent ? 'timeSensitive' : 'active',
+  }
+  if (job.url) payload.url = job.url
+  try {
+    const response = await fetch(`${server}/push`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json; charset=utf-8' },
+      body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(10000),
+    })
+    const text = await response.text()
+    let body
+    try {
+      body = JSON.parse(text)
+    } catch {
+      body = undefined
+    }
+    if (body && body.code === 200) {
+      return { ok: true, detail: typeof body.message === 'string' && body.message ? body.message : '发送成功' }
+    }
+    const error = body && typeof body.message === 'string' && body.message
+      ? body.message
+      : `HTTP ${response.status}`
+    return { ok: false, error }
+  } catch (error) {
+    return { ok: false, error: messageOf(error) }
+  }
+}
+
+/** Emoji tags ntfy renders in front of a notification. */
+function tagsFor(kind) {
+  if (kind === 'approval') return ['warning']
+  if (kind === 'question') return ['question']
+  if (kind === 'test') return ['bell']
+  return ['white_check_mark']
+}
+
+/** Publish one notification through ntfy (Android / cross-platform). Never throws. */
+async function sendNtfy(job, state) {
+  const { topic, server } = parseNtfyTarget(state.ntfyTopic, state.ntfyServer)
+  if (!topic) return { ok: false, error: '未填写 ntfy 主题' }
+  if (!NTFY_TOPIC_PATTERN.test(topic)) {
+    return { ok: false, error: 'ntfy 主题只能包含字母、数字、- 和 _，且不超过 64 个字符' }
+  }
+  const urgent = job.kind === 'approval' || job.kind === 'question'
+  const payload = {
+    topic,
+    title: clampChars(job.title, 250),
+    message: clampChars(job.msg, 4096),
+    priority: urgent ? 4 : 3,
+    tags: tagsFor(job.kind),
+  }
+  if (job.url) payload.click = job.url
+  const headers = { 'content-type': 'application/json; charset=utf-8' }
+  if (state.ntfyToken) headers.authorization = `Bearer ${state.ntfyToken}`
+  try {
+    // The JSON publishing endpoint is the server root; the topic travels in the body.
+    const response = await fetch(`${server}/`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(10000),
+    })
+    const text = await response.text()
+    let body
+    try {
+      body = JSON.parse(text)
+    } catch {
+      body = undefined
+    }
+    if (response.ok && body && typeof body.id === 'string') {
+      return { ok: true, detail: '发送成功' }
+    }
+    const error = body && typeof body.error === 'string' ? body.error : `HTTP ${response.status}`
+    return { ok: false, error }
+  } catch (error) {
+    return { ok: false, error: messageOf(error) }
+  }
+}
+
+/** Every channel the user has filled in. */
+function configuredChannels(state) {
+  const channels = []
+  if (String(state?.nickname ?? '').trim()) channels.push({ id: 'meow', label: 'MeoW', send: sendMeow })
+  if (String(state?.barkKey ?? '').trim()) channels.push({ id: 'bark', label: 'Bark', send: sendBark })
+  if (String(state?.ntfyTopic ?? '').trim()) channels.push({ id: 'ntfy', label: 'ntfy', send: sendNtfy })
+  return channels
+}
+
+/**
+ * Send one notification to all configured channels in parallel.
+ *
+ * The result is `ok` when at least one channel accepted the message; `detail`
+ * always lists every channel so the settings page can explain a partial
+ * failure. Exported so the delivery contract can be tested without a runtime.
+ *
+ * @param job - title, body, optional tap URL, and the kind used for priority.
+ * @param state - the saved settings.
+ * @returns `{ ok, detail, error?, channels }`.
+ */
+export async function deliver(job, state) {
+  const channels = configuredChannels(state)
+  if (channels.length === 0) {
+    return { ok: false, error: '尚未配置推送渠道（MeoW / Bark / ntfy 至少填写一个）', channels: [] }
+  }
+  const results = await Promise.all(channels.map(async (channel) => {
+    try {
+      const outcome = await channel.send(job, state)
+      return {
+        id: channel.id,
+        label: channel.label,
+        ok: outcome.ok === true,
+        ...(outcome.ok
+          ? { detail: outcome.detail ?? '发送成功' }
+          : { error: outcome.error ?? '发送失败' }),
+      }
+    } catch (error) {
+      return { id: channel.id, label: channel.label, ok: false, error: messageOf(error) }
+    }
+  }))
+  const ok = results.some((result) => result.ok)
+  const detail = results.map((result) => `${result.label}：${result.ok ? '成功' : `失败（${result.error}）`}`).join('；')
+  const error = ok ? undefined : results.map((result) => `${result.label}：${result.error}`).join('；')
+  return { ok, detail, error, channels: results }
+}
+
+/** Serial queue that respects the MeoW per-minute and per-hour limits. */
+class Notifier {
   constructor(ctx, store) {
     this.ctx = ctx
     this.store = store
@@ -443,69 +732,41 @@ class MeowNotifier {
         const job = this.queue.shift()
         await this.store.ready
         const state = this.store.state
-        if (!state.nickname) {
-          job.resolve({ ok: false, error: '尚未设置 MeoW 昵称' })
+        if (configuredChannels(state).length === 0) {
+          job.resolve({ ok: false, error: '尚未配置推送渠道（MeoW / Bark / ntfy 至少填写一个）' })
           continue
         }
         const wait = this.lastAttemptAt + MIN_SEND_INTERVAL_MS - Date.now()
         if (wait > 0) await sleep(wait)
         const now = Date.now()
-        if (!this.admitsSend(now)) {
+        const meowActive = Boolean(String(state.nickname ?? '').trim())
+        if (meowActive && !this.admitsSend(now)) {
           job.resolve({ ok: false, error: '已达到 MeoW 的发送频率上限（每小时 60 条 / 每天 1000 条），本条已跳过' })
           continue
         }
         this.lastAttemptAt = Date.now()
-        this.sentAt.push(this.lastAttemptAt)
-        const result = await this.send(job, state)
-        const lastSend = {
+        // Only MeoW publishes a quota; these counters track its sends alone.
+        if (meowActive) this.sentAt.push(this.lastAttemptAt)
+        const result = await deliver(job, state)
+        for (const channel of result.channels ?? []) {
+          if (!channel.ok) warn(this.ctx, `meow-notify: ${channel.label} push failed: ${channel.error}`)
+        }
+        this.diagnostics.lastSend = {
           at: Date.now(),
           kind: job.kind ?? 'unknown',
           ok: result.ok === true,
           detail: result.ok === true ? (result.detail ?? '') : (result.error ?? ''),
+          channels: (result.channels ?? []).map((channel) => ({
+            id: channel.id,
+            label: channel.label,
+            ok: channel.ok === true,
+            ...(channel.ok ? {} : { error: channel.error }),
+          })),
         }
-        this.diagnostics.lastSend = lastSend
         job.resolve(result)
       }
     } finally {
       this.pumping = false
-    }
-  }
-
-  /** One HTTPS call to the MeoW API. Never throws. */
-  async send(job, state) {
-    const payload = {
-      title: job.title,
-      msg: job.msg,
-    }
-    if (job.url) payload.url = job.url
-    if (state.category) payload.category = state.category
-    try {
-      const response = await fetch(`${API_ENDPOINT}/${encodeURIComponent(state.nickname)}`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json; charset=utf-8' },
-        body: JSON.stringify(payload),
-        signal: AbortSignal.timeout(10000),
-      })
-      const text = await response.text()
-      let body
-      try {
-        body = JSON.parse(text)
-      } catch {
-        body = undefined
-      }
-      // The transport always answers 200; only the JSON business status decides
-      // success, and the reference contract requires `data: true` as well.
-      if (body && body.status === 200 && body.data === true) {
-        return { ok: true, detail: typeof body.msg === 'string' ? body.msg : '发送成功' }
-      }
-      const error = body && typeof body.msg === 'string' && body.msg
-        ? body.msg.replace(/^发送失败[，,]\s*/u, '')
-        : `HTTP ${response.status}`
-      warn(this.ctx, `meow-notify: push refused: ${error}`)
-      return { ok: false, error, status: body?.status ?? response.status }
-    } catch (error) {
-      warn(this.ctx, `meow-notify: push failed: ${messageOf(error)}`)
-      return { ok: false, error: messageOf(error) }
     }
   }
 
@@ -566,8 +827,8 @@ class MeowNotifier {
   /** Deliver a manual test push using the saved settings. */
   async test() {
     await this.store.ready
-    if (!this.store.state.nickname) {
-      return { ok: false, error: '请先填写并保存 MeoW 昵称' }
+    if (configuredChannels(this.store.state).length === 0) {
+      return { ok: false, error: '请至少填写一个推送渠道（MeoW / Bark / ntfy）' }
     }
     this.recordEvent('test')
     return this.enqueue({
@@ -713,7 +974,7 @@ function mountRoutes(ctx, store, notifier) {
  */
 export function apply(ctx) {
   const store = new SettingsStore(ctx)
-  const notifier = new MeowNotifier(ctx, store)
+  const notifier = new Notifier(ctx, store)
 
   mountRoutes(ctx, store, notifier)
 

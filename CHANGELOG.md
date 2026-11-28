@@ -8,6 +8,27 @@ All notable changes to this project are documented here. The format follows
 
 Nothing yet.
 
+## [1.3.0] - 2026-11-28
+
+### Added
+
+- Bark (iOS) and ntfy (Android / cross-platform) push channels alongside MeoW.
+  Every channel the user fills in receives each notification.
+- Per-channel settings: Bark device key with an optional server, ntfy topic with
+  an optional server and access token. Pasted Bark push URLs and ntfy topic URLs
+  are recognized automatically.
+- Channel cards on the settings page with a "configured / empty" badge, and a
+  per-channel result in the last-notification line.
+- Approvals and questions go to ntfy with priority 4 and a warning tag, and to
+  Bark with the `timeSensitive` level.
+
+### Changed
+
+- The settings page groups fields by channel; MeoW is optional as long as
+  another channel is configured.
+- A failing channel no longer blocks the others: the notification counts as
+  delivered when at least one channel accepted it.
+
 ## [1.1.0] - 2026-11-15
 
 ### Added
