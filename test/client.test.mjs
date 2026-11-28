@@ -126,6 +126,7 @@ console.log(joined)
 
 for (const expected of [
   '推送渠道',
+  'MeoW（鸿蒙）',
   'MeoW 昵称',
   '小明',
   '通知分类',

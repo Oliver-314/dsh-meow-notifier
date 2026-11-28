@@ -8,6 +8,15 @@ All notable changes to this project are documented here. The format follows
 
 Nothing yet.
 
+## [1.3.1] - 2026-11-28
+
+### Changed
+
+- The three push platforms are now tabs on the settings page instead of three
+  stacked cards, so only the selected platform's fields are shown. The page
+  opens on the first platform that already has a value.
+- MeoW is labelled “MeoW（鸿蒙）” / “MeoW (HarmonyOS)”.
+
 ## [1.3.0] - 2026-11-28
 
 ### Added

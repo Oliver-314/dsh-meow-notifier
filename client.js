@@ -20,8 +20,8 @@ window.__ModuleLoader__.load({
     const zh = {
       lead: 'AI 完成任务、等待你确认或需要你回答时，通过 MeoW / Bark / ntfy 推送到手机；填写多个渠道会同时发送。',
       channels: '推送渠道',
-      meowName: 'MeoW',
-      meowHint: '国内可用的推送服务，按注册昵称发送。',
+      meowName: 'MeoW（鸿蒙）',
+      meowHint: '鸿蒙上的推送服务，按注册昵称发送。',
       nickname: 'MeoW 昵称',
       nicknameHint: '填写 MeoW App 中注册的昵称；留空则不通过 MeoW 发送。昵称需完全一致，多次输错可能导致 IP 被封禁。',
       category: '通知分类',
@@ -79,8 +79,8 @@ window.__ModuleLoader__.load({
     const en = {
       lead: 'When the AI finishes a task, waits for your approval, or needs an answer, MeoW, Bark, or ntfy pushes it to your phone. Every filled-in channel receives each notification.',
       channels: 'Push channels',
-      meowName: 'MeoW',
-      meowHint: 'A push service reached by the nickname registered in its app.',
+      meowName: 'MeoW (HarmonyOS)',
+      meowHint: 'A HarmonyOS push service reached by the nickname registered in its app.',
       nickname: 'MeoW nickname',
       nicknameHint: 'The nickname registered in the MeoW app. Leave it blank to stop sending through MeoW. It must match exactly; repeated wrong nicknames can get this IP banned.',
       category: 'Notification category',
@@ -157,9 +157,14 @@ window.__ModuleLoader__.load({
 .meow-seg-btn[aria-pressed="true"]{background:var(--dsw-alias-brand-primary);color:#fff}
 .meow-seg-btn:disabled{opacity:.5;cursor:default}
 .meow-seg-hint{margin:0;font-size:12px;line-height:1.5;color:var(--dsw-alias-label-tertiary)}
+.meow-tabs{display:flex;gap:6px;flex-wrap:wrap}
+.meow-tab{display:inline-flex;align-items:center;gap:6px;height:30px;padding:0 12px;border:.5px solid var(--dsw-alias-border-l2);border-radius:8px;background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:12px;cursor:pointer}
+.meow-tab[aria-selected="true"]{background:var(--dsw-alias-bg-layer-1);border-color:var(--dsw-alias-brand-primary);color:var(--dsw-alias-label-primary);font-weight:600}
+.meow-tab:disabled{opacity:.5;cursor:default}
+.meow-tab-badge{font-size:10px;line-height:16px;padding:0 6px;border-radius:999px;border:.5px solid var(--dsw-alias-border-l2);color:var(--dsw-alias-label-tertiary)}
+.meow-tab-badge[data-on="true"]{color:var(--dsw-alias-state-success-primary);border-color:color-mix(in srgb,var(--dsw-alias-state-success-primary) 35%,transparent)}
 .meow-channel{display:flex;flex-direction:column;gap:10px;padding:12px 14px;border:.5px solid var(--dsw-alias-border-l2);border-radius:10px;background:var(--dsw-alias-bg-layer-1)}
-.meow-channel-head{display:flex;align-items:center;gap:8px}
-.meow-channel-title{font-size:13px;font-weight:600;color:var(--dsw-alias-label-primary)}
+.meow-channel[data-active="false"]{display:none}
 .meow-badge{flex:none;font-size:11px;line-height:18px;padding:0 8px;border-radius:999px;border:.5px solid var(--dsw-alias-border-l2);color:var(--dsw-alias-label-tertiary)}
 .meow-badge[data-on="true"]{color:var(--dsw-alias-state-success-primary);border-color:color-mix(in srgb,var(--dsw-alias-state-success-primary) 35%,transparent)}
 .meow-actions{display:flex;align-items:center;gap:10px;margin-top:4px;flex-wrap:wrap}
@@ -220,6 +225,14 @@ window.__ModuleLoader__.load({
     /** Whether at least one push channel is configured. */
     function anyChannel(state) {
       return filled(state?.nickname) || filled(state?.barkKey) || filled(state?.ntfyTopic)
+    }
+
+    /** Open on the first channel that already has data. */
+    function suggestTab(state) {
+      if (filled(state?.nickname)) return 'meow'
+      if (filled(state?.barkKey)) return 'bark'
+      if (filled(state?.ntfyTopic)) return 'ntfy'
+      return 'meow'
     }
 
     /** Keep the Host's own `t` where available and degrade to local copy. */
@@ -295,16 +308,9 @@ window.__ModuleLoader__.load({
       )
     }
 
-    /** One channel card: title, configured badge, hint, and fields. */
+    /** One channel panel: hint and fields, shown while its tab is active. */
     function Channel(props) {
-      return h('div', { className: 'meow-channel' },
-        h('div', { className: 'meow-channel-head' },
-          h('span', { className: 'meow-channel-title' }, props.title),
-          h('span', {
-            className: 'meow-badge',
-            'data-on': props.active === true,
-          }, props.badge),
-        ),
+      return h('div', { className: 'meow-channel', 'data-active': props.active === true },
         props.hint ? h('p', { className: 'meow-hint' }, props.hint) : null,
         props.children,
       )
@@ -336,6 +342,8 @@ window.__ModuleLoader__.load({
           const [meta, setMeta] = React.useState(null)
           const [busy, setBusy] = React.useState('')
           const [notice, setNotice] = React.useState(null)
+          // Which push platform's fields are visible; the labels stay in one row.
+          const [tab, setTab] = React.useState('meow')
 
           const dirty = saved !== null && draft !== null && JSON.stringify(saved) !== JSON.stringify(draft)
 
@@ -346,6 +354,7 @@ window.__ModuleLoader__.load({
               const body = await apiRequest('state')
               setSaved(body.state)
               setDraft(body.state)
+              setTab(suggestTab(body.state))
               setMeta({ diagnostics: body.diagnostics, url: body.url })
               setPhase('ready')
             } catch (error) {
@@ -442,18 +451,33 @@ window.__ModuleLoader__.load({
                 : t('lastFail', { error: String(last.detail || '').slice(0, 120) }))
             : ''
 
-          const channelBadge = (value) => (filled(value) ? t('channelOn') : t('channelOff'))
-
           return h('div', { className: 'meow-page' },
             h('p', { className: 'meow-lead' }, t('lead')),
 
             h('div', { className: 'meow-section' }, t('channels')),
 
+            h('div', { className: 'meow-tabs', role: 'tablist', 'aria-label': t('channels') },
+              ...[
+                ['meow', t('meowName'), filled(draft.nickname)],
+                ['bark', t('barkName'), filled(draft.barkKey)],
+                ['ntfy', t('ntfyName'), filled(draft.ntfyTopic)],
+              ].map(([id, name, on]) => h('button', {
+                key: id,
+                type: 'button',
+                role: 'tab',
+                className: 'meow-tab',
+                'aria-selected': tab === id,
+                disabled,
+                onClick: () => setTab(id),
+              },
+                h('span', null, name),
+                h('span', { className: 'meow-tab-badge', 'data-on': on }, on ? t('channelOn') : t('channelOff')),
+              )),
+            ),
+
             h(Channel, {
-              title: t('meowName'),
               hint: t('meowHint'),
-              active: filled(draft.nickname),
-              badge: channelBadge(draft.nickname),
+              active: tab === 'meow',
             },
               h(Field, {
                 label: t('nickname'),
@@ -475,10 +499,8 @@ window.__ModuleLoader__.load({
             ),
 
             h(Channel, {
-              title: t('barkName'),
               hint: t('barkHint'),
-              active: filled(draft.barkKey),
-              badge: channelBadge(draft.barkKey),
+              active: tab === 'bark',
             },
               h(Field, {
                 label: t('barkKey'),
@@ -499,10 +521,8 @@ window.__ModuleLoader__.load({
             ),
 
             h(Channel, {
-              title: t('ntfyName'),
               hint: t('ntfyHint'),
-              active: filled(draft.ntfyTopic),
-              badge: channelBadge(draft.ntfyTopic),
+              active: tab === 'ntfy',
             },
               h(Field, {
                 label: t('ntfyTopic'),

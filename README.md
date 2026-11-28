@@ -4,7 +4,7 @@
 [![npm](https://img.shields.io/npm/v/dsh-meow-notifier.svg)](https://www.npmjs.com/package/dsh-meow-notifier)
 [![license](https://img.shields.io/npm/l/dsh-meow-notifier.svg)](https://github.com/Oliver-314/dsh-meow-notifier/blob/main/LICENSE)
 
-把 DeepSeek Harness 的关键状态推送到手机，离开电脑时也能收到项目的最新消息。支持 [MeoW](https://www.chuckfang.com/MeoW/api_doc.html)、[Bark](https://bark.day.app)（iOS）和 [ntfy](https://docs.ntfy.sh/publish/)（Android / 跨平台），**填写多个渠道会同时发送**。
+把 DeepSeek Harness 的关键状态推送到手机，离开电脑时也能收到项目的最新消息。支持 [MeoW](https://www.chuckfang.com/MeoW/api_doc.html)（鸿蒙）、[Bark](https://bark.day.app)（iOS）和 [ntfy](https://docs.ntfy.sh/publish/)（Android / 跨平台），**填写多个渠道会同时发送**。
 
 - **任务完成 / 出错 / 中止**：一轮工作结束、Agent 回到空闲时发送。
 - **等待你确认**：工具调用需要批准且等待超过 2 秒时发送（自动批准或秒答不会打扰）。
@@ -15,7 +15,7 @@
 
 | 渠道 | 平台 | 需要填写 | 可选 |
 |---|---|---|---|
-| MeoW | 国内可用 | 昵称 | 通知分类 |
+| MeoW（鸿蒙） | 鸿蒙 | 昵称 | 通知分类 |
 | Bark | iOS | 设备 key | 自建服务器地址 |
 | ntfy | Android / 跨平台 | 主题 | 自建服务器地址、访问令牌 |
 
@@ -43,8 +43,8 @@ dsh plugin add ./dsh-meow-notifier
 ## 配置
 
 1. 打开侧边栏 **插件（Plugins） → Installed plugins → 推送通知**。
-2. 按需填写推送渠道：
-   - **MeoW**：MeoW App 里注册的昵称。昵称需完全一致，多次输错可能导致 IP 被封禁。
+2. 三个渠道以标签页排列，点标签切换；页面默认停在已填写的第一个渠道。按需填写：
+   - **MeoW（鸿蒙）**：MeoW App 里注册的昵称。昵称需完全一致，多次输错可能导致 IP 被封禁。
    - **Bark（iOS）**：Bark App 里的设备 key。也可以直接粘贴 App 显示的 `https://api.day.app/<key>`，会自动识别。
    - **ntfy（Android / 跨平台）**：在 ntfy App 里订阅的主题名。主题相当于密码，请使用不易猜到的随机名字；受保护的主题再填访问令牌（`tk_...`）。
 3. 可选：修改通知分类（最多 10 个字，Bark 用它作为通知分组）、三类通知开关和消息格式。
@@ -118,15 +118,15 @@ node test/client.test.mjs    # 设置页渲染冒烟
 
 ## English
 
-Push DeepSeek Harness task completion, approval, and question alerts to your phone through MeoW, Bark (iOS), or ntfy (Android / cross-platform). Every configured channel receives each notification.
+Push DeepSeek Harness task completion, approval, and question alerts to your phone through MeoW (HarmonyOS), Bark (iOS), or ntfy (Android / cross-platform). Every configured channel receives each notification.
 
 ```bash
 dsh plugin add dsh-meow-notifier
 ```
 
-Open **Plugins → Push Notifications** and fill in at least one channel:
+Open **Plugins → Push Notifications** and fill in at least one channel. The three channels are tabs; the page opens on the first one that already has a value.
 
-- **MeoW**: the nickname registered in the MeoW app.
+- **MeoW (HarmonyOS)**: the nickname registered in the MeoW app.
 - **Bark**: the device key from the Bark app; a full `https://api.day.app/<key>` URL is accepted too.
 - **ntfy**: the topic you subscribed to in the ntfy app. Topics act like passwords, so pick an unguessable name; add an access token for protected topics.
 

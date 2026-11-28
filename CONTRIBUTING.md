@@ -28,7 +28,7 @@ npm test
 Install the checkout as a linked plugin and restart Harness after Host changes:
 
 ```bash
-dsh plugin add /absolute/path/to/dsh-MeoW-notifier
+dsh plugin add /absolute/path/to/dsh-meow-notifier
 ```
 
 The browser half is a `window.__ModuleLoader__` bundle; the client module
