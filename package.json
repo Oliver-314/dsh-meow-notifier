@@ -1,6 +1,6 @@
 {
   "name": "dsh-meow-notifier",
-  "version": "1.3.1",
+  "version": "1.3.2",
   "description": "Push DeepSeek Harness task completion, approval, and question alerts to your phone through MeoW, Bark, or ntfy",
   "type": "module",
   "main": "host.js",
@@ -44,7 +44,8 @@
     "url": "https://github.com/Oliver-314/dsh-meow-notifier/issues"
   },
   "engines": {
-    "node": ">=22"
+    "node": ">=22",
+    "dsh": ">=0.2.0 <0.3.0"
   },
   "scripts": {
     "test": "node test/host.test.mjs && node test/style.test.mjs && node test/channels.test.mjs && node test/client.test.mjs",

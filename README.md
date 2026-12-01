@@ -23,7 +23,7 @@
 
 ## 安装
 
-要求：DeepSeek Harness 0.2.x，Node 22+。
+要求：DeepSeek Harness 0.2.x（`package.json` 的 `engines.dsh` 声明为 `>=0.2.0 <0.3.0`），Node 22+。
 
 从 npm 安装：
 

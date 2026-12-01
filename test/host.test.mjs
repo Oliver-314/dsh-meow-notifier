@@ -6,7 +6,7 @@
  * Run: node test/host.test.mjs
  */
 import assert from 'node:assert/strict'
-import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises'
+import { mkdtemp, mkdir, writeFile, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -190,6 +190,12 @@ try {
   settleQuestion({ answers: [] })
   await questionPending
   ok('question push is composed and the waterfall settles')
+
+  // 5. The manifest tells DSH which client versions this bundle supports.
+  const manifest = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'))
+  assert.equal(typeof manifest.engines?.dsh, 'string', 'package.json must declare engines.dsh')
+  assert.ok(manifest.engines.dsh.trim() !== '', 'engines.dsh must not be empty')
+  ok('manifest declares the supported DSH client versions')
 
   assert.ok(warnings.length === 0, `unexpected warnings: ${warnings.join(' | ')}`)
   ok('no warnings were logged')

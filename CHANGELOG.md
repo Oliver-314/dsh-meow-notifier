@@ -8,6 +8,14 @@ All notable changes to this project are documented here. The format follows
 
 Nothing yet.
 
+## [1.3.2] - 2026-12-01
+
+### Added
+
+- `engines.dsh` in `package.json` declares the supported DeepSeek Harness
+  client range (`>=0.2.0 <0.3.0`), so DSH refuses to install or activate the
+  bundle on an incompatible client instead of failing at runtime.
+
 ## [1.3.1] - 2026-11-28
 
 ### Changed
