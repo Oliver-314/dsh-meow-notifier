@@ -78,5 +78,6 @@ dsh plugin add dsh-meow-notifier
   `dsh-meow-notifier`.
 - Never publish from a dirty worktree: the generated `npm/` folder should match
   the tagged commit.
-- `engines.dsh` is intentionally not declared: the plugin targets the current
-  Harness 0.2 line and a wrong range would block installation.
+- `engines.dsh` is `>=0.2.0 <0.4.0-0`: it admits both the 0.2 and the 0.3 Harness
+  lines (prereleases included). When a release drops support for an older line,
+  tighten the range and the manifest check in `test/host.test.mjs` together.

@@ -191,10 +191,14 @@ try {
   await questionPending
   ok('question push is composed and the waterfall settles')
 
-  // 5. The manifest tells DSH which client versions this bundle supports.
+  // 5. The manifest tells DSH which client versions this bundle supports. The
+  //    range must keep admitting 0.2 and open the 0.3 line; widening or
+  //    narrowing support is a compatibility decision that belongs in this test.
   const manifest = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'))
-  assert.equal(typeof manifest.engines?.dsh, 'string', 'package.json must declare engines.dsh')
-  assert.ok(manifest.engines.dsh.trim() !== '', 'engines.dsh must not be empty')
+  const dshRange = manifest.engines?.dsh
+  assert.equal(typeof dshRange, 'string', 'package.json must declare engines.dsh')
+  assert.match(dshRange, />=\s*0\.2\.0/, 'engines.dsh must still admit the Harness 0.2 line')
+  assert.match(dshRange, /<\s*0\.4\.0-0/, 'engines.dsh must admit 0.3 and exclude 0.4 prereleases')
   ok('manifest declares the supported DSH client versions')
 
   assert.ok(warnings.length === 0, `unexpected warnings: ${warnings.join(' | ')}`)

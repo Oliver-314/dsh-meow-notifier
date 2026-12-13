@@ -8,6 +8,21 @@ All notable changes to this project are documented here. The format follows
 
 Nothing yet.
 
+## [1.4.0] - 2026-12-13
+
+### Changed
+
+- Support the DeepSeek Harness 0.3 line: `engines.dsh` now allows
+  `>=0.2.0 <0.4.0-0`, so the bundle installs and activates on 0.3 clients while
+  older 0.2 installs keep working; the `-0` upper bound also excludes 0.4.0
+  prereleases under DSH's `includePrerelease` range check.
+- No code change was needed for 0.3: the plugin does not use `rewind`,
+  `sessionActivities`, `exec-host`, or any other API removed or renamed since
+  0.2.0. The browser half stays on `plugins.bundle.config`, React from the
+  browser module table, and the `--dsw-alias-*` theme tokens, which 0.3 keeps.
+- `Host` still checks the `connection` service before serving the settings
+  routes, so the new client's authentication applies unchanged.
+
 ## [1.3.2] - 2026-12-01
 
 ### Added
