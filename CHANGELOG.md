@@ -8,6 +8,22 @@ All notable changes to this project are documented here. The format follows
 
 Nothing yet.
 
+## [1.5.0] - 2026-12-26
+
+### Changed
+
+- Support the DeepSeek Harness 0.4 line: `engines.dsh` now allows
+  `>=0.2.0 <0.5.0-0`, so the bundle installs and activates on 0.4 clients while
+  older 0.2 and 0.3 installs keep working; the `-0` upper bound also excludes
+  0.5.0 prereleases under DSH's `includePrerelease` range check.
+- Treat only sessions with `origin: 'subagent'` or a positive `delegationDepth`
+  as delegated children. Side conversations and rewind children may carry
+  `parentSession` metadata but still belong to the user, so they now notify.
+- Notify for question requests that have no bound agent, using the generic
+  session label instead of dropping the request.
+- Follow DSH 0.4's `LocaleSnapshot.active` field in the browser-half fallback
+  translator, while keeping the old `id` field as a compatibility fallback.
+
 ## [1.4.0] - 2026-12-13
 
 ### Changed

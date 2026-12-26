@@ -255,7 +255,8 @@ window.__ModuleLoader__.load({
         if (typeof text !== 'string' || text.length === 0 || text === key) {
           let language = 'zh'
           try {
-            language = String(ctx.locale.getLocale()?.id ?? 'zh').toLowerCase().startsWith('zh') ? 'zh' : 'en'
+            const snapshot = ctx.locale.getLocale?.()
+            language = String(snapshot?.active ?? snapshot?.id ?? 'zh').toLowerCase().startsWith('zh') ? 'zh' : 'en'
           } catch {
             language = 'zh'
           }

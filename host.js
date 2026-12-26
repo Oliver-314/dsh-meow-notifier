@@ -426,7 +426,6 @@ function findSession(ctx, agent) {
 function isChildSession(session) {
   const header = session?.header
   if (!header) return true
-  if (header.parentSession !== undefined) return true
   if (header.origin === 'subagent') return true
   return (header.delegationDepth ?? 0) > 0
 }
@@ -495,7 +494,7 @@ function outcomeCopy(reason) {
 
 /** Prefix for a notification about a delegated child session. */
 function sessionLabel(session) {
-  return isChildSession(session) ? '子任务' : '会话'
+  return session && isChildSession(session) ? '子任务' : '会话'
 }
 
 // ---------------------------------------------------------------------------
@@ -1059,14 +1058,13 @@ export function apply(ctx) {
 
   ctx.on('user-questions/request', async (request, next) => {
     const agent = request?.agent
-    if (!agent) return next()
-    const sessionId = String(agent.id)
+    const sessionId = agent ? String(agent.id) : undefined
     try {
-      bump(sessionId, 1)
-      const session = findSession(ctx, agent)
+      if (sessionId !== undefined) bump(sessionId, 1)
+      const session = agent ? findSession(ctx, agent) : undefined
       const first = Array.isArray(request?.questions) ? request.questions[0] : undefined
       notifier.recordEvent('question', sessionId, first?.header ?? first?.question)
-      if (session && store.state.notifyQuestion) {
+      if (store.state.notifyQuestion) {
         scheduleTimed(ctx, 'question', () => {
           void notifier.notifyQuestion(session, request)
         }, QUESTION_DELAY_MS)
@@ -1077,7 +1075,7 @@ export function apply(ctx) {
     try {
       return await next()
     } finally {
-      bump(sessionId, -1)
+      if (sessionId !== undefined) bump(sessionId, -1)
     }
   })
 }

@@ -191,14 +191,43 @@ try {
   await questionPending
   ok('question push is composed and the waterfall settles')
 
-  // 5. The manifest tells DSH which client versions this bundle supports. The
-  //    range must keep admitting 0.2 and open the 0.3 line; widening or
+  // 5. A question request without an agent still waits for a human and must
+  //    notify; DSH 0.4 allows this shape in its public question service.
+  const agentlessQuestion = listeners.get('user-questions/request')[0]
+  let settleAgentless
+  const agentlessPending = agentlessQuestion(
+    { questions: [{ id: 'q2', header: '未绑定会话', question: '要如何处理？' }] },
+    () => new Promise((resolve) => { settleAgentless = resolve }),
+  )
+  await waitFor(() => calls.length === 5, 20000, 'agentless question push')
+  assert.equal(bodyOf(4).title, 'DSH · 需要你的回答')
+  assert.match(bodyOf(4).msg, /未绑定会话/)
+  assert.match(bodyOf(4).msg, /要如何处理/)
+  assert.match(bodyOf(4).msg, /需要回答 · /)
+  assert.doesNotMatch(bodyOf(4).msg, /子任务/)
+  settleAgentless({ answers: [] })
+  await agentlessPending
+  ok('agentless question push is composed and the waterfall settles')
+
+  // 6. A side conversation may retain parentSession metadata but is still a
+  //    user's own session (DSH 0.4: presence alone is not a subagent marker).
+  const side = session('session-side', { parentSession: 'session-root', origin: 'side' })
+  sessions.set(String(side.id), side)
+  emit('agent/status', { agent: side, status: 'running' })
+  emit('agent/status', { agent: side, status: 'idle' })
+  await waitFor(() => calls.length === 6, 20000, 'side conversation completion push')
+  assert.equal(bodyOf(5).title, 'DSH · 任务完成')
+  assert.match(bodyOf(5).msg, /测试会话/)
+  ok('side conversation with parent metadata still notifies')
+
+  // 7. The manifest tells DSH which client versions this bundle supports. The
+  //    range must keep admitting 0.2 and open the 0.3 and 0.4 lines; widening or
   //    narrowing support is a compatibility decision that belongs in this test.
   const manifest = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'))
   const dshRange = manifest.engines?.dsh
   assert.equal(typeof dshRange, 'string', 'package.json must declare engines.dsh')
   assert.match(dshRange, />=\s*0\.2\.0/, 'engines.dsh must still admit the Harness 0.2 line')
-  assert.match(dshRange, /<\s*0\.4\.0-0/, 'engines.dsh must admit 0.3 and exclude 0.4 prereleases')
+  assert.match(dshRange, /<\s*0\.5\.0-0/, 'engines.dsh must admit 0.4 and exclude 0.5 prereleases')
   ok('manifest declares the supported DSH client versions')
 
   assert.ok(warnings.length === 0, `unexpected warnings: ${warnings.join(' | ')}`)

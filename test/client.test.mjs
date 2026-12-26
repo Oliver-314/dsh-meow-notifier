@@ -56,7 +56,7 @@ const ctx = {
   locale: {
     register: () => () => {},
     bind: () => zh,
-    getLocale: () => ({ id: 'zh' }),
+    getLocale: () => ({ active: 'zh', locales: [], revision: 0 }),
   },
   slots: {
     inject(name, callback) {
@@ -157,5 +157,38 @@ for (const expected of [
 // The summary render must not duplicate the form.
 stateQueue = []
 assert.equal(registration.component({ view: 'summary' }), null)
+
+// DSH 0.4's LocaleSnapshot exposes `active` (not `id`). With the host `t`
+// unavailable, the local fallback must follow that field.
+let enRegistration
+const enCtx = {
+  ...ctx,
+  locale: {
+    register: () => () => {},
+    bind: () => (key) => key,
+    getLocale: () => ({ active: 'en', locales: [], revision: 0 }),
+  },
+  slots: {
+    inject(name, callback) {
+      callback()
+      return () => {}
+    },
+    register(options, component) {
+      enRegistration = { options, component }
+      return () => {}
+    },
+  },
+}
+module.apply(enCtx)
+assert.ok(enRegistration, 'a bundle configuration page is registered for English')
+stateQueue = ['ready', saved, saved, meta, '', null]
+const enTree = enRegistration.component({ view: 'page' })
+text.length = 0
+flatten(enTree)
+const enJoined = text.join(' | ')
+for (const expected of ['Push channels', 'Save', 'Send test notification']) {
+  assert.ok(enJoined.includes(expected), `missing English fallback copy ${expected}`)
+}
+console.log('English LocaleSnapshot.active fallback passed')
 
 console.log('\nclient render smoke test passed')
