@@ -92,6 +92,10 @@ const saved = {
   notifyDone: true,
   notifyApproval: true,
   notifyQuestion: false,
+  notifyChild: false,
+  notifyPeriodic: true,
+  periodicInterval: 30,
+  periodicOnlyNew: false,
   messageStyle: 'compact',
 }
 const meta = { diagnostics: { lastSend: { at: Date.now(), ok: true, detail: 'MeoW：成功；ntfy：成功' } }, url: 'https://example.com' }
@@ -141,6 +145,13 @@ for (const expected of [
   '任务完成时',
   '需要你确认时',
   'AI 向你提问时',
+  '子代理完成时',
+  '长任务定时状态',
+  '开启定时状态通知',
+  '通知间隔',
+  '15 分钟',
+  '30 分钟',
+  '仅在有新活动时通知',
   'switch=true',
   'switch=false',
   '消息格式',
@@ -186,7 +197,14 @@ const enTree = enRegistration.component({ view: 'page' })
 text.length = 0
 flatten(enTree)
 const enJoined = text.join(' | ')
-for (const expected of ['Push channels', 'Save', 'Send test notification']) {
+for (const expected of [
+  'Push channels',
+  'Save',
+  'Send test notification',
+  'Subagent finished',
+  'Periodic status for long tasks',
+  'Only when there is new activity',
+]) {
   assert.ok(enJoined.includes(expected), `missing English fallback copy ${expected}`)
 }
 console.log('English LocaleSnapshot.active fallback passed')

@@ -8,6 +8,29 @@ All notable changes to this project are documented here. The format follows
 
 Nothing yet.
 
+## [1.5.1] - 2026-12-26
+
+### Added
+
+- Add a subagent completion switch, off by default. Enabling it notifies when a
+  delegated child agent completes a task; child approvals and questions keep
+  following their own switches, and child periodic status notifications are
+  skipped while this switch is off.
+- Add opt-in periodic status notifications for long-running tasks. The default
+  interval is 30 minutes; presets offer 15/30/60/120 minutes and custom values
+  accept 5–1440 integer minutes. Timing starts when the task begins running,
+  pauses while an approval or question waits, resumes with the remaining time,
+  stops on completion, and can send only when new activity appears.
+- Periodic summaries combine the first sentence of the latest assistant reply
+  with the latest tool call; `进行中` joins the status words and the
+  `hourglass` tag marks periodic pushes.
+
+### Changed
+
+- Bump the package version to 1.5.1 and extend the test suite with periodic
+  lifecycle/summary tests and a real settings-route integration test for the
+  new switches.
+
 ## [1.5.0] - 2026-12-26
 
 ### Changed

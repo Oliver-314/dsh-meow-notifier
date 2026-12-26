@@ -49,6 +49,20 @@ window.__ModuleLoader__.load({
       approvalHint: '工具调用等待你批准超过 2 秒后发送。',
       question: 'AI 向你提问时',
       questionHint: 'AI 请你选择或补充信息时发送。',
+      subagent: '子代理完成时',
+      subagentHint: '子代理独立完成任务时也通知；无论开关如何，审批和提问仍会通知。',
+      periodicSection: '长任务定时状态',
+      periodic: '开启定时状态通知',
+      periodicHint: '任务持续运行期间定期发送最近活动摘要；等待确认或回答时暂停计时。',
+      interval: '通知间隔',
+      intervalHint: '每 5–1440 分钟发送一次；修改间隔后会从当前任务重新计时。',
+      interval15: '15 分钟',
+      interval30: '30 分钟',
+      interval60: '60 分钟',
+      interval120: '120 分钟',
+      intervalMinutes: '分钟',
+      periodicOnlyNew: '仅在有新活动时通知',
+      periodicOnlyNewHint: '每个周期只有在出现新的助手回复或工具调用时才发送，否则跳过。',
       style: '消息格式',
       styleHint: '手机端通知约 180 字，精简版控制在 180 字以内；完整版可能被截断。',
       styleFull: '完整版',
@@ -108,6 +122,20 @@ window.__ModuleLoader__.load({
       approvalHint: 'Sent when a tool call has waited for your decision for over 2 seconds.',
       question: 'AI asks a question',
       questionHint: 'Sent when the AI wants you to choose or add information.',
+      subagent: 'Subagent finished',
+      subagentHint: 'Also notify when a delegated subagent completes its task. Approval and question alerts still notify regardless of this switch.',
+      periodicSection: 'Periodic status for long tasks',
+      periodic: 'Enable periodic status',
+      periodicHint: 'Send the latest activity summary while a task keeps running; the timer pauses while approval or a question waits.',
+      interval: 'Interval',
+      intervalHint: 'Send every 5–1440 minutes; changing the interval restarts the current task countdown.',
+      interval15: '15 min',
+      interval30: '30 min',
+      interval60: '60 min',
+      interval120: '120 min',
+      intervalMinutes: 'minutes',
+      periodicOnlyNew: 'Only when there is new activity',
+      periodicOnlyNewHint: 'In each interval, send only when a new assistant reply or tool call appears; otherwise skip.',
       style: 'Message format',
       styleHint: 'Phone notifications show about 180 characters. Compact stays within that budget; full may be cut.',
       styleFull: 'Full',
@@ -157,6 +185,8 @@ window.__ModuleLoader__.load({
 .meow-seg-btn[aria-pressed="true"]{background:var(--dsw-alias-brand-primary);color:#fff}
 .meow-seg-btn:disabled{opacity:.5;cursor:default}
 .meow-seg-hint{margin:0;font-size:12px;line-height:1.5;color:var(--dsw-alias-label-tertiary)}
+.meow-interval{display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:wrap}
+.meow-interval .meow-input{width:84px;height:28px;padding:0 8px}
 .meow-tabs{display:flex;gap:6px;flex-wrap:wrap}
 .meow-tab{display:inline-flex;align-items:center;gap:6px;height:30px;padding:0 12px;border:.5px solid var(--dsw-alias-border-l2);border-radius:8px;background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:12px;cursor:pointer}
 .meow-tab[aria-selected="true"]{background:var(--dsw-alias-bg-layer-1);border-color:var(--dsw-alias-brand-primary);color:var(--dsw-alias-label-primary);font-weight:600}
@@ -578,6 +608,73 @@ window.__ModuleLoader__.load({
                 label: t('question'),
               }),
             ),
+            typeof saved?.notifyChild === 'boolean'
+              ? h(Row, { label: t('subagent'), hint: t('subagentHint') },
+                  h(Switch, {
+                    checked: draft.notifyChild === true,
+                    onChange: (value) => setField('notifyChild', value),
+                    disabled,
+                    label: t('subagent'),
+                  }),
+                )
+              : null,
+
+            typeof saved?.notifyPeriodic === 'boolean'
+              ? h('div', { className: 'meow-section' }, t('periodicSection'))
+              : null,
+            typeof saved?.notifyPeriodic === 'boolean'
+              ? h(Row, { label: t('periodic'), hint: t('periodicHint') },
+                  h(Switch, {
+                    checked: draft.notifyPeriodic === true,
+                    onChange: (value) => setField('notifyPeriodic', value),
+                    disabled,
+                    label: t('periodic'),
+                  }),
+                )
+              : null,
+            typeof saved?.notifyPeriodic === 'boolean'
+              ? h(Row, { label: t('interval'), hint: t('intervalHint') },
+                  h('div', { className: 'meow-interval' },
+                    h('div', { className: 'meow-seg', role: 'group', 'aria-label': t('interval') },
+                      ...[15, 30, 60, 120].map((value) =>
+                        h('button', {
+                          key: value,
+                          type: 'button',
+                          className: 'meow-seg-btn',
+                          'aria-pressed': Number(draft.periodicInterval) === value,
+                          disabled: disabled || draft.notifyPeriodic !== true,
+                          onClick: () => setField('periodicInterval', value),
+                        }, t(`interval${value}`)),
+                      ),
+                    ),
+                    h('input', {
+                      className: 'meow-input',
+                      type: 'number',
+                      min: 5,
+                      max: 1440,
+                      step: 1,
+                      value: draft.periodicInterval ?? 30,
+                      'aria-label': t('intervalMinutes'),
+                      disabled: disabled || draft.notifyPeriodic !== true,
+                      onChange: (event) => {
+                        const raw = event.currentTarget.value
+                        setField('periodicInterval', raw === '' ? 30 : raw)
+                      },
+                    }),
+                    h('span', { className: 'meow-hint' }, t('intervalMinutes')),
+                  ),
+                )
+              : null,
+            typeof saved?.notifyPeriodic === 'boolean'
+              ? h(Row, { label: t('periodicOnlyNew'), hint: t('periodicOnlyNewHint') },
+                  h(Switch, {
+                    checked: draft.periodicOnlyNew === true,
+                    onChange: (value) => setField('periodicOnlyNew', value),
+                    disabled: disabled || draft.notifyPeriodic !== true,
+                    label: t('periodicOnlyNew'),
+                  }),
+                )
+              : null,
 
             styleSupported
               ? h(Row, { label: t('style'), hint: t('styleHint') },

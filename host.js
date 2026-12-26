@@ -7,6 +7,7 @@
  * (https://docs.ntfy.sh/publish/):
  *
  * - `agent/status` running -> idle: one turn series finished, report the outcome.
+ * - a still-running agent: optional periodic status with the latest activity.
  * - `approval/request`: a tool call is waiting for the user's decision.
  * - `user-questions/request`: the model asked a structured question.
  *
@@ -49,6 +50,11 @@ const MAX_QUEUE = 12
 const MAX_MESSAGE_CHARS = 260
 const MAX_SNIPPET_CHARS = 160
 
+/** Minutes between periodic status pushes while a task is still running. */
+const PERIODIC_MIN_MINUTES = 5
+const PERIODIC_MAX_MINUTES = 1440
+const PERIODIC_DEFAULT_MINUTES = 30
+
 /** Delivery styles offered in the settings page. */
 const MESSAGE_STYLES = ['full', 'compact', 'status']
 /** Compact bodies stay inside this many characters so phone clients do not cut them. */
@@ -71,6 +77,10 @@ const DEFAULTS = Object.freeze({
   notifyDone: true,
   notifyApproval: true,
   notifyQuestion: true,
+  notifyChild: false,
+  notifyPeriodic: false,
+  periodicInterval: PERIODIC_DEFAULT_MINUTES,
+  periodicOnlyNew: false,
   messageStyle: 'compact',
 })
 
@@ -321,7 +331,7 @@ export function composeMessage(style, parts) {
 }
 
 /** Coerce any stored/patched value into the settings shape. */
-function normalizeState(input) {
+export function normalizeState(input) {
   const source = input && typeof input === 'object' ? input : {}
   const nickname = typeof source.nickname === 'string'
     ? source.nickname.replace(/\//gu, '').trim().slice(0, 64)
@@ -338,6 +348,13 @@ function normalizeState(input) {
   const ntfyToken = typeof source.ntfyToken === 'string'
     ? source.ntfyToken.trim().slice(0, 200)
     : ''
+  const rawInterval = Number(source.periodicInterval)
+  const periodicInterval = source.periodicInterval !== null
+    && source.periodicInterval !== undefined
+    && source.periodicInterval !== ''
+    && Number.isFinite(rawInterval)
+    ? Math.min(PERIODIC_MAX_MINUTES, Math.max(PERIODIC_MIN_MINUTES, Math.round(rawInterval)))
+    : DEFAULTS.periodicInterval
   return {
     nickname,
     category,
@@ -349,6 +366,10 @@ function normalizeState(input) {
     notifyDone: source.notifyDone !== false,
     notifyApproval: source.notifyApproval !== false,
     notifyQuestion: source.notifyQuestion !== false,
+    notifyChild: source.notifyChild === true,
+    notifyPeriodic: source.notifyPeriodic === true,
+    periodicInterval,
+    periodicOnlyNew: source.periodicOnlyNew === true,
     messageStyle: MESSAGE_STYLES.includes(source.messageStyle) ? source.messageStyle : DEFAULTS.messageStyle,
   }
 }
@@ -373,6 +394,7 @@ class SettingsStore {
     this.state = { ...DEFAULTS }
     this.file = join(resolveHome(ctx), 'meow-notify', 'state.json')
     this.writeChain = Promise.resolve()
+    this.onChange = () => {}
     this.ready = this.load()
   }
 
@@ -392,6 +414,11 @@ class SettingsStore {
     const problem = settingsProblem(next)
     if (problem) throw new Error(problem)
     this.state = next
+    try {
+      this.onChange(this.state)
+    } catch (error) {
+      warn(this.ctx, `meow-notify: settings listener failed: ${messageOf(error)}`)
+    }
     const snapshot = { ...this.state }
     const write = this.writeChain.then(async () => {
       await mkdir(dirname(this.file), { recursive: true })
@@ -465,6 +492,70 @@ function lastAssistantText(session, maxChars) {
   return ''
 }
 
+/**
+ * Latest activity summary for a periodic status push: the newest tool call
+ * and the newest assistant reply in the current turn (or in the whole log when
+ * no turn marker is recorded). `signature` changes whenever either of those
+ * changes, so the optional "only new activity" mode can skip unchanged ticks.
+ *
+ * @param session - the live session.
+ * @param maxChars - snippet budget for the reply text.
+ * @returns `{ detail, signature }`; `signature` is `none` when nothing ran yet.
+ */
+export function activitySummary(session, maxChars = MAX_SNIPPET_CHARS) {
+  let assistant = ''
+  let assistantId = 'none'
+  let tool = ''
+  let toolId = 'none'
+  try {
+    const events = session?.ownEvents?.()
+    if (Array.isArray(events)) {
+      let startIndex = 0
+      for (let index = events.length - 1; index >= 0; index -= 1) {
+        if (events[index]?.type === 'turn/start') {
+          startIndex = index + 1
+          break
+        }
+      }
+      for (let index = events.length - 1; index >= startIndex; index -= 1) {
+        const event = events[index]
+        if (!tool && event?.type === 'tool/call') {
+          const toolName = typeof event.data?.name === 'string' ? event.data.name.trim() : ''
+          if (toolName) {
+            tool = toolName
+            toolId = String(event.seq ?? index)
+          }
+        }
+        if (!assistant && event?.type === 'assistant/message') {
+          const content = event.data?.message?.content
+          if (Array.isArray(content)) {
+            const text = content
+              .filter((part) => part?.type === 'text' && typeof part.text === 'string')
+              .map((part) => part.text)
+              .join('\n')
+            if (text.trim()) {
+              assistant = shorten(text, maxChars)
+              assistantId = String(event.seq ?? index)
+            }
+          }
+        }
+        if (tool && assistant) break
+      }
+    }
+  } catch {
+    /* a session log that cannot be read is not worth a failure */
+  }
+  const parts = []
+  // The tool line goes first so the compact style's first-sentence excerpt
+  // keeps the tool activity even when the reply itself has punctuation.
+  if (tool) parts.push(`最近工具：${shorten(tool, 40)}`)
+  if (assistant) parts.push(`最近回复：${assistant}`)
+  const signature = toolId === 'none' && assistantId === 'none'
+    ? 'none'
+    : `${toolId}:${assistantId}`
+  return { detail: parts.join('；') || '暂无活动摘要', signature }
+}
+
 /** How the last turn ended, if the log says. */
 function lastTurnEnd(session) {
   try {
@@ -495,6 +586,186 @@ function outcomeCopy(reason) {
 /** Prefix for a notification about a delegated child session. */
 function sessionLabel(session) {
   return session && isChildSession(session) ? '子任务' : '会话'
+}
+
+/** Whether a finished turn should produce a completion push under `state`. */
+export function allowsCompletion(state, session) {
+  if (state?.notifyDone === false) return false
+  if (isChildSession(session) && state?.notifyChild !== true) return false
+  return true
+}
+
+/**
+ * Per-session timer for periodic status pushes.
+ *
+ * The timer is armed only while a running session is not waiting on the user.
+ * Pausing preserves the remaining delay, so an approval or question does not
+ * reset the interval; resuming continues from that remaining time. Timer and
+ * clock functions are injectable so the behaviour can be tested without
+ * waiting minutes in real time.
+ */
+export class PeriodicMonitor {
+  constructor(options) {
+    this.getState = options.getState ?? (() => ({}))
+    this.getIntervalMs = options.getIntervalMs ?? (() => 0)
+    this.getSession = options.getSession ?? (() => undefined)
+    this.now = options.now ?? (() => Date.now())
+    this.setTimer = options.setTimer ?? ((callback, ms) => setTimeout(callback, ms))
+    this.clearTimer = options.clearTimer ?? ((handle) => clearTimeout(handle))
+    this.onDue = options.onDue ?? (() => {})
+    this.onError = options.onError ?? (() => {})
+    this.entries = new Map()
+  }
+
+  /** Current interval in milliseconds, or 0 when periodic pushes are off. */
+  intervalMs() {
+    const raw = Number(this.getIntervalMs())
+    return Number.isFinite(raw) && raw > 0 ? raw : 0
+  }
+
+  /** Start (or restart) the countdown for a running session. */
+  start(sessionId, session) {
+    const id = String(sessionId)
+    const interval = this.intervalMs()
+    this.stop(id)
+    if (!interval) return
+    const entry = {
+      id,
+      session,
+      timer: null,
+      remainingMs: interval,
+      intervalMs: interval,
+      lastStartedAt: 0,
+      paused: false,
+      lastSignature: 'none',
+    }
+    this.entries.set(id, entry)
+    this.arm(entry)
+  }
+
+  /** Cancel the countdown for a session that stopped running. */
+  stop(sessionId) {
+    const id = String(sessionId)
+    const entry = this.entries.get(id)
+    if (!entry) return
+    this.clearEntry(entry)
+    this.entries.delete(id)
+  }
+
+  /** Cancel every countdown (plugin unload or periodic pushes disabled). */
+  stopAll() {
+    for (const entry of [...this.entries.values()]) {
+      this.clearEntry(entry)
+      this.entries.delete(entry.id)
+    }
+  }
+
+  /** Clear one timer handle without touching the entry's remaining time. */
+  clearEntry(entry) {
+    if (entry.timer === null) return
+    try {
+      this.clearTimer(entry.timer)
+    } catch {
+      /* disposal is best effort */
+    }
+    entry.timer = null
+  }
+
+  /** Schedule the next due time from the entry's remaining delay. */
+  arm(entry) {
+    if (entry.timer !== null || entry.paused) return
+    const interval = this.intervalMs()
+    if (!interval) return
+    if (!(entry.remainingMs > 0)) entry.remainingMs = interval
+    entry.lastStartedAt = this.now()
+    entry.timer = this.setTimer(() => {
+      entry.timer = null
+      this.fire(entry)
+    }, entry.remainingMs)
+  }
+
+  /** Freeze the countdown while a session waits for an approval or answer. */
+  pause(sessionId) {
+    const entry = this.entries.get(String(sessionId))
+    if (!entry || entry.paused) return
+    const elapsed = Math.max(0, this.now() - entry.lastStartedAt)
+    entry.remainingMs = Math.max(0, entry.remainingMs - elapsed)
+    this.clearEntry(entry)
+    entry.paused = true
+  }
+
+  /** Continue a paused countdown after the interaction settles. */
+  resume(sessionId) {
+    const entry = this.entries.get(String(sessionId))
+    if (!entry || !entry.paused) return
+    entry.paused = false
+    this.arm(entry)
+  }
+
+  /** React to changed settings: keep unchanged timers, restart resized ones. */
+  refresh() {
+    const interval = this.intervalMs()
+    if (!interval) {
+      for (const entry of this.entries.values()) this.clearEntry(entry)
+      return
+    }
+    for (const entry of this.entries.values()) {
+      if (entry.intervalMs === interval) continue
+      this.clearEntry(entry)
+      entry.intervalMs = interval
+      entry.remainingMs = interval
+      if (!entry.paused) this.arm(entry)
+    }
+  }
+
+  /** Fire one due tick, applying the optional "only new activity" filter. */
+  fire(entry) {
+    if (entry.paused) return
+    const interval = this.intervalMs()
+    if (!interval) return
+    const state = this.getState() ?? {}
+    if (state.notifyPeriodic === false) {
+      this.stop(entry.id)
+      return
+    }
+    let session
+    try {
+      session = typeof entry.session === 'function'
+        ? entry.session()
+        : entry.session
+      if (!session) session = this.getSession(entry.id)
+    } catch {
+      session = undefined
+    }
+    if (!session) {
+      this.stop(entry.id)
+      return
+    }
+    const activity = activitySummary(session)
+    const changed = activity.signature !== entry.lastSignature
+    const shouldNotify = state.periodicOnlyNew === true
+      ? (changed && activity.signature !== 'none')
+      : true
+    entry.lastSignature = activity.signature
+    if (shouldNotify) {
+      try {
+        const result = this.onDue(entry.id, session, activity.detail)
+        if (result && typeof result.catch === 'function') {
+          result.catch((error) => this.onError(error))
+        }
+      } catch (error) {
+        this.onError(error)
+      }
+    }
+    entry.intervalMs = interval
+    entry.remainingMs = interval
+    this.arm(entry)
+  }
+
+  /** Clear every timer when the plugin is disposed. */
+  dispose() {
+    this.stopAll()
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -584,6 +855,7 @@ function tagsFor(kind) {
   if (kind === 'approval') return ['warning']
   if (kind === 'question') return ['question']
   if (kind === 'test') return ['bell']
+  if (kind === 'periodic') return ['hourglass']
   return ['white_check_mark']
 }
 
@@ -823,6 +1095,11 @@ class Notifier {
     return this.push('question', session, 'DSH · 需要你的回答', '需要回答', `${header}${question}${extra}`)
   }
 
+  /** Report the latest activity of a task that is still running. */
+  notifyPeriodic(session, detail) {
+    return this.push('periodic', session, 'DSH · 任务进行中', '进行中', detail)
+  }
+
   /** Deliver a manual test push using the saved settings. */
   async test() {
     await this.store.ready
@@ -977,31 +1254,87 @@ export function apply(ctx) {
 
   mountRoutes(ctx, store, notifier)
 
-  ctx.effect(() => () => {
-    for (const timer of timers) clearTimeout(timer)
-    timers.clear()
-  }, 'meow-notify: pending timers')
-
   /** Last observed agent status, so only a running -> idle transition reports a turn. */
   const statuses = new Map()
   /** In-flight approvals/questions per session, suppressing the idle report. */
   const interactions = new Map()
+  /** Sessions currently running, kept for settings changes and periodic ticks. */
+  const activeSessions = new Map()
+
+  const periodic = new PeriodicMonitor({
+    getState: () => store.state,
+    getIntervalMs: () => (store.state.notifyPeriodic ? store.state.periodicInterval * 60 * 1000 : 0),
+    getSession: (sessionId) => activeSessions.get(String(sessionId)),
+    onDue: (sessionId, session, detail) => {
+      if (!store.state.notifyPeriodic) return undefined
+      notifier.recordEvent('periodic', sessionId, detail)
+      return notifier.notifyPeriodic(session, detail)
+    },
+    onError: (error) => warn(ctx, `meow-notify: periodic push failed: ${messageOf(error)}`),
+  })
+
+  const periodicAllowed = (session) => (
+    store.state.notifyPeriodic
+    && (store.state.notifyChild === true || !isChildSession(session))
+  )
+
+  /** Apply saved settings immediately to all running sessions. */
+  const syncPeriodic = () => {
+    try {
+      if (!store.state.notifyPeriodic) {
+        periodic.stopAll()
+        return
+      }
+      periodic.refresh()
+      for (const [sessionId, session] of activeSessions) {
+        if (!periodicAllowed(session)) {
+          periodic.stop(sessionId)
+          continue
+        }
+        if (!periodic.entries.has(sessionId)) periodic.start(sessionId, session)
+      }
+      for (const sessionId of [...periodic.entries.keys()]) {
+        if (!activeSessions.has(sessionId)) periodic.stop(sessionId)
+      }
+    } catch (error) {
+      warn(ctx, `meow-notify: periodic settings sync failed: ${messageOf(error)}`)
+    }
+  }
+  store.onChange = syncPeriodic
+
+  ctx.effect(() => () => {
+    periodic.dispose()
+    for (const timer of timers) clearTimeout(timer)
+    timers.clear()
+  }, 'meow-notify: pending timers')
 
   // An agent already mid-turn when this plugin loads never emits its `running`
   // transition; recording it here lets that turn's idle still report. Idle
   // agents emit nothing on their own, so this cannot produce a stale report.
   try {
     for (const agent of ctx.get('agents')?.list?.() ?? []) {
-      if (agent?.id !== undefined) statuses.set(String(agent.id), 'running')
+      if (agent?.id === undefined) continue
+      statuses.set(String(agent.id), 'running')
+      if (agent.status === 'running') {
+        const session = findSession(ctx, agent)
+        if (session) activeSessions.set(String(agent.id), session)
+      }
     }
   } catch {
     /* the registry is optional */
   }
+  void store.ready.then(syncPeriodic)
 
   const bump = (sessionId, delta) => {
-    const next = (interactions.get(sessionId) ?? 0) + delta
-    if (next > 0) interactions.set(sessionId, next)
-    else interactions.delete(sessionId)
+    const previous = interactions.get(sessionId) ?? 0
+    const next = previous + delta
+    if (next > 0) {
+      interactions.set(sessionId, next)
+      if (previous === 0) periodic.pause(sessionId)
+    } else {
+      interactions.delete(sessionId)
+      if (previous > 0) periodic.resume(sessionId)
+    }
   }
 
   ctx.on('agent/status', (payload) => {
@@ -1012,7 +1345,21 @@ export function apply(ctx) {
       const sessionId = String(agent.id)
       const previous = statuses.get(sessionId)
       statuses.set(sessionId, next)
-      if (next === 'running') return
+      if (next === 'running') {
+        const session = findSession(ctx, agent)
+        if (session) {
+          activeSessions.set(sessionId, session)
+          if (periodicAllowed(session) && !periodic.entries.has(sessionId)) {
+            periodic.start(sessionId, session)
+            if ((interactions.get(sessionId) ?? 0) > 0) periodic.pause(sessionId)
+          }
+        }
+        return
+      }
+      if (next === 'idle') {
+        activeSessions.delete(sessionId)
+        periodic.stop(sessionId)
+      }
       if (next !== 'idle' || previous !== 'running') return
       if ((interactions.get(sessionId) ?? 0) > 0) return
 
@@ -1020,8 +1367,7 @@ export function apply(ctx) {
       if (!session) return
       notifier.recordEvent('idle', sessionId)
 
-      if (isChildSession(session)) return
-      if (!store.state.notifyDone) return
+      if (!allowsCompletion(store.state, session)) return
 
       scheduleTimed(ctx, 'completion', () => {
         if (statuses.get(sessionId) !== 'idle') return

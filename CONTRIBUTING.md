@@ -14,7 +14,7 @@ cd dsh-meow-notifier
 npm test
 ```
 
-`npm test` runs four standalone Node scripts:
+`npm test` runs six standalone Node scripts:
 
 | Script | Covers |
 |---|---|
@@ -22,6 +22,8 @@ npm test
 | `test/style.test.mjs` | The three message formats and their length budget |
 | `test/channels.test.mjs` | Multi-channel fan-out, priorities, and failure aggregation |
 | `test/client.test.mjs` | Settings page render smoke test with a React stand-in |
+| `test/periodic.test.mjs` | Periodic timer lifecycle, activity summaries, and only-new mode |
+| `test/toggles.test.mjs` | Real settings-route integration for subagent and periodic toggles |
 
 ## Trying a change inside DSH
 

@@ -9,6 +9,8 @@
 - **任务完成 / 出错 / 中止**：一轮工作结束、Agent 回到空闲时发送。
 - **等待你确认**：工具调用需要批准且等待超过 2 秒时发送（自动批准或秒答不会打扰）。
 - **AI 向你提问**：`ask_user_question` 等待回答时发送。
+- **子代理完成（可选）**：默认关闭，可在设置页开启；子代理独立完成任务时发送通知。
+- **长任务定时状态（可选）**：默认关闭，按设定间隔发送最近活动摘要，适合长时间运行的任务。
 - 插件挂在 profile 层，**所有工作区、所有会话**（含新开会话）都生效。
 
 ## 推送渠道
@@ -47,7 +49,7 @@ dsh plugin add ./dsh-meow-notifier
    - **MeoW（鸿蒙）**：MeoW App 里注册的昵称。昵称需完全一致，多次输错可能导致 IP 被封禁。
    - **Bark（iOS）**：Bark App 里的设备 key。也可以直接粘贴 App 显示的 `https://api.day.app/<key>`，会自动识别。
    - **ntfy（Android / 跨平台）**：在 ntfy App 里订阅的主题名。主题相当于密码，请使用不易猜到的随机名字；受保护的主题再填访问令牌（`tk_...`）。
-3. 可选：修改通知分类（最多 10 个字，Bark 用它作为通知分组）、三类通知开关和消息格式。
+3. 可选：修改通知分类（最多 10 个字，Bark 用它作为通知分组）、通知开关（任务完成 / 等待确认 / AI 提问 / 子代理完成 / 长任务定时状态）、定时间隔、仅新活动通知和消息格式。
 4. 点 **保存**，再点 **发送测试通知** 确认手机能收到；会向所有已填写的渠道发送。
 5. 页面底部会显示“最近一次通知”的逐渠道结果，便于排查。
 
@@ -61,9 +63,19 @@ dsh plugin add ./dsh-meow-notifier
 | 精简版（默认） | `已完成 · 会话` + 项目 + 一句话摘要 | 正文 ≤ 160 字 |
 | 仅状态 | `已完成 · 会话` | 约 10–20 字 |
 
-状态词包括：`已完成 / 出错 / 已中止 / 超出长度上限 / 被阻断 / 等待确认 / 需要回答`。精简版的摘要是本地取回复的第一句话，不调用模型，不产生额外费用。
+状态词包括：`已完成 / 进行中 / 出错 / 已中止 / 超出长度上限 / 被阻断 / 等待确认 / 需要回答`。精简版的摘要是本地取回复的第一句话，不调用模型，不产生额外费用。
 
 设置保存在 `$DSH_HOME/meow-notify/state.json`（默认 `~/.dsh/meow-notify/state.json`），包含昵称、Bark 设备 key、ntfy 主题与令牌；除各渠道自身的接口外不会上传任何内容。
+
+### 子代理完成通知
+
+设置页的 **子代理完成时** 开关默认关闭。开启后，由 `origin: 'subagent'` 或 `delegationDepth > 0` 标识的子代理独立完成任务时发送通知；等待确认和提问仍由各自开关控制。关闭时只跳过子代理完成通知，子代理的定时状态通知也会一并跳过，主会话不受影响。
+
+### 长任务定时状态
+
+设置页的 **开启定时状态通知** 默认关闭，开启后默认每 30 分钟发送一次最近活动摘要。间隔可选 15 / 30 / 60 / 120 分钟，也可以在输入框中填写 **5–1440** 的整数分钟。修改间隔或开关后立即生效，并从头重新计时。
+
+计时从任务进入运行状态开始，只在该会话仍运行时发送；等待确认或回答时暂停，恢复后接着剩余时间继续；任务结束时不补发。摘要取最近一次助手回复的第一句和最近一次工具调用，都是本地文本处理。开启 **仅在有新活动时通知** 后，每个周期只有在最近回复或工具调用发生变化时才发送，否则跳过。
 
 ## 工作原理
 
@@ -110,6 +122,8 @@ node test/host.test.mjs      # 事件、消息组装、限流、发送队列
 node test/style.test.mjs     # 三种消息格式的长度与内容
 node test/channels.test.mjs  # 多渠道分发、优先级与失败聚合
 node test/client.test.mjs    # 设置页渲染冒烟
+node test/periodic.test.mjs  # 定时状态、活动摘要与仅新活动模式
+node test/toggles.test.mjs   # 设置页开关与定时配置的真实路由集成
 ```
 
 修改 Host 代码后需要重启 Harness 才会加载新模块（Node ESM 缓存）；浏览器半由客户端按文件变更刷新。
@@ -118,7 +132,7 @@ node test/client.test.mjs    # 设置页渲染冒烟
 
 ## English
 
-Push DeepSeek Harness task completion, approval, and question alerts to your phone through MeoW (HarmonyOS), Bark (iOS), or ntfy (Android / cross-platform). Every configured channel receives each notification.
+Push DeepSeek Harness task completion, approval, question, and optional long-task status alerts to your phone through MeoW (HarmonyOS), Bark (iOS), or ntfy (Android / cross-platform). Every configured channel receives each notification.
 
 ```bash
 dsh plugin add dsh-meow-notifier
@@ -131,6 +145,8 @@ Open **Plugins → Push Notifications** and fill in at least one channel. The th
 - **ntfy**: the topic you subscribed to in the ntfy app. Topics act like passwords, so pick an unguessable name; add an access token for protected topics.
 
 Save, then send a test notification. Completion messages carry the session title, project folder, and the last reply; approvals and questions wait 2 and 1.5 seconds so instant answers stay quiet.
+
+The settings page also has two opt-in switches, both off by default. **Subagent finished** notifies when a delegated child agent completes; approvals and questions from a child still follow their own switches. **Periodic status** sends the latest activity while a task keeps running, every 15/30/60/120 minutes or a custom 5–1440 minute interval (default 30). It starts when the task begins running, pauses while an approval or question waits, resumes with the remaining time, and stops on completion. **Only when there is new activity** skips ticks where neither the latest reply nor tool call has changed. The summary combines the first sentence of the latest assistant reply with the latest tool call.
 
 Phone clients show roughly 180 characters, so the page offers three formats: **Full**, **Compact** (default, one sentence, ≤ 160 characters), and **Status only** (for example `已完成 · 重构登录页`). The summary is local text processing and never calls a model. Pushes are spaced 4.5 seconds apart and capped at 60 per hour for MeoW; a failing channel never blocks the others.
 
