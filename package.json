@@ -1,6 +1,6 @@
 {
   "name": "dsh-meow-notifier",
-  "version": "1.5.1",
+  "version": "1.5.2",
   "description": "Push DeepSeek Harness task completion, approval, question, and periodic status alerts to your phone through MeoW, Bark, or ntfy",
   "type": "module",
   "main": "host.js",

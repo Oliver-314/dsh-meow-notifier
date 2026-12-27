@@ -55,15 +55,15 @@ dsh plugin add ./dsh-meow-notifier
 
 ### 消息格式
 
-手机通知大约能显示 180 个字符，页面提供三档：
+手机通知栏大约显示 180 个字符，页面提供三档：
 
 | 格式 | 内容 | 长度 |
 |---|---|---|
-| 完整版 | 会话、项目 + 完整回复摘要 | 最长 260 字，可能被客户端截断 |
-| 精简版（默认） | `已完成 · 会话` + 项目 + 一句话摘要 | 正文 ≤ 160 字 |
+| 完整版 | 会话、项目 + 完整回复摘要 | MeoW 最长 1490 字；ntfy 最长 4096 字节；Bark 沿用原有 1000 字限制 |
+| 精简版（默认） | `已完成 · 会话` + 项目 + 尽量完整的摘要 | 标题 + 正文 ≤ 180 字 |
 | 仅状态 | `已完成 · 会话` | 约 10–20 字 |
 
-状态词包括：`已完成 / 进行中 / 出错 / 已中止 / 超出长度上限 / 被阻断 / 等待确认 / 需要回答`。精简版的摘要是本地取回复的第一句话，不调用模型，不产生额外费用。
+状态词包括：`已完成 / 进行中 / 出错 / 已中止 / 超出长度上限 / 被阻断 / 等待确认 / 需要回答`。精简版会把通知标题也计入 180 字预算，从摘要开头保留尽可能多的内容，超出时在末尾加 `…`，不再只取第一句话。完整版按渠道分别截断：MeoW 最长 1490 个字符，ntfy 最长 4096 个 UTF-8 字节并开启 Markdown 渲染，Bark 保持原有限制。以上摘要都是本地文本处理，不调用模型，不产生额外费用。
 
 设置保存在 `$DSH_HOME/meow-notify/state.json`（默认 `~/.dsh/meow-notify/state.json`），包含昵称、Bark 设备 key、ntfy 主题与令牌；除各渠道自身的接口外不会上传任何内容。
 
@@ -96,7 +96,7 @@ Host 半是纯 ESM，浏览器半是 `window.__ModuleLoader__` 工厂格式，**
 |---|---|---|
 | MeoW | `POST https://api.chuckfang.com/<昵称>`，JSON `{title,msg,url?,category?}` | 业务 JSON 中 `status=200` 且 `data=true` |
 | Bark | `POST <服务器>/push`，JSON `{device_key,title,body,group,level,url?}` | `code=200`；等待确认用 `timeSensitive` |
-| ntfy | `POST <服务器>/`，JSON `{topic,title,message,priority,tags,click?}`，令牌走 `Authorization: Bearer` | 返回带 `id` 的 JSON；等待确认 priority 4，其余 3 |
+| ntfy | `POST <服务器>/`，JSON `{topic,title,message,markdown:true,priority,tags,click?}`，令牌走 `Authorization: Bearer` | 返回带 `id` 的 JSON；等待确认 priority 4，其余 3 |
 
 ## 已知限制
 
@@ -105,7 +105,7 @@ Host 半是纯 ESM，浏览器半是 `window.__ModuleLoader__` 工厂格式，**
 - ntfy.sh 免费额度约为每天 250 条、每秒 1 次请求，且同一出口 IP 共享额度；量大时建议自建服务器。
 - Bark 设备 key 和 ntfy 主题都相当于密码：拿到 key 的人可以向你推送，拿到主题的人可以订阅你的消息。不要把它们提交到仓库或发给他人。
 - 当前会话审批策略为 `never` 时工具调用会被自动拒绝，不会产生“等待确认”提醒；需要把权限策略调到会询问的模式。
-- 所有渠道都只发送纯文本，不支持 Markdown。
+- MeoW 与 Bark 发送纯文本；ntfy 发送正文时启用 Markdown 渲染，正文仍按 4096 字节截断。
 
 ## 开发
 
@@ -148,7 +148,7 @@ Save, then send a test notification. Completion messages carry the session title
 
 The settings page also has two opt-in switches, both off by default. **Subagent finished** notifies when a delegated child agent completes; approvals and questions from a child still follow their own switches. **Periodic status** sends the latest activity while a task keeps running, every 15/30/60/120 minutes or a custom 5–1440 minute interval (default 30). It starts when the task begins running, pauses while an approval or question waits, resumes with the remaining time, and stops on completion. **Only when there is new activity** skips ticks where neither the latest reply nor tool call has changed. The summary combines the first sentence of the latest assistant reply with the latest tool call.
 
-Phone clients show roughly 180 characters, so the page offers three formats: **Full**, **Compact** (default, one sentence, ≤ 160 characters), and **Status only** (for example `已完成 · 重构登录页`). The summary is local text processing and never calls a model. Pushes are spaced 4.5 seconds apart and capped at 60 per hour for MeoW; a failing channel never blocks the others.
+Phone notification bars show roughly 180 characters, so the page offers three formats: **Full** (up to 1490 characters on MeoW, up to 4096 UTF-8 bytes with Markdown enabled on ntfy, while Bark keeps its existing limits), **Compact** (default, fitting the notification title plus body within 180 characters and keeping as much of the reply as fits, cut with an ellipsis), and **Status only** (for example `已完成 · 重构登录页`). The summary is local text processing and never calls a model. Pushes are spaced 4.5 seconds apart and capped at 60 per hour for MeoW; a failing channel never blocks the others.
 
 ## License
 

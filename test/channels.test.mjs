@@ -8,7 +8,7 @@
  */
 import assert from 'node:assert/strict'
 
-import { deliver } from '../host.js'
+import { composeMessage, deliver } from '../host.js'
 
 const realFetch = globalThis.fetch
 const calls = []
@@ -81,6 +81,7 @@ try {
   assert.equal(ntfyBody.topic, 'dsh-topic')
   assert.equal(ntfyBody.title, 'DSH · 任务完成')
   assert.equal(ntfyBody.message, '已完成 · 测试会话')
+  assert.equal(ntfyBody.markdown, true)
   assert.equal(ntfyBody.priority, 3)
   assert.deepEqual(ntfyBody.tags, ['white_check_mark'])
 
@@ -156,6 +157,47 @@ try {
   assert.match(failed.error, /MeoW/u)
   assert.match(failed.detail, /MeoW：失败/u)
   ok('a total failure is aggregated per channel')
+
+  // 8. MeoW's full body is capped at 1490 characters.
+  stub([meowOk])
+  await deliver({ kind: 'done', title: 't', msg: 'a'.repeat(2000) }, { nickname: '小明' })
+  const longMeow = JSON.parse(calls[0].init.body).msg
+  assert.equal(Array.from(longMeow).length, 1490)
+  assert.ok(longMeow.endsWith('…'))
+  ok('MeoW full bodies stay within 1490 characters')
+
+  // 9. ntfy enables Markdown and counts its body in UTF-8 bytes.
+  stub([ntfyOk])
+  await deliver({ kind: 'done', title: 't', msg: '汉'.repeat(2000) }, { ntfyTopic: 'dsh-topic' })
+  const longNtfy = JSON.parse(calls[0].init.body)
+  assert.equal(longNtfy.markdown, true)
+  assert.ok(Buffer.byteLength(longNtfy.message, 'utf8') <= 4096)
+  assert.ok(longNtfy.message.endsWith('…'))
+  ok('ntfy Markdown bodies stay within 4096 UTF-8 bytes')
+
+  // 10. One push renders independently per channel: ntfy can carry more than
+  //     MeoW's 1490-character body while MeoW stays at its own limit.
+  const longParts = {
+    statusLabel: '已完成',
+    header: '会话',
+    sessionTitle: '长消息',
+    project: 'proj',
+    detail: 'a'.repeat(3000),
+  }
+  const meowMsg = composeMessage('full', longParts, { notificationTitle: 'DSH · 任务完成' })
+  stub([meowOk, ntfyOk])
+  const both = await deliver(
+    { kind: 'done', title: 'DSH · 任务完成', msg: meowMsg, style: 'full', parts: longParts },
+    { nickname: '小明', ntfyTopic: 'dsh-topic' },
+  )
+  assert.equal(both.ok, true)
+  const fanMeow = JSON.parse(calls.find((call) => call.url.includes('chuckfang')).init.body)
+  const fanNtfy = JSON.parse(calls.find((call) => call.url.startsWith('https://ntfy.sh')).init.body)
+  assert.equal(Array.from(fanMeow.msg).length, 1490)
+  assert.ok(Array.from(fanNtfy.message).length > 1490, 'ntfy may use more content than MeoW')
+  assert.ok(Buffer.byteLength(fanNtfy.message, 'utf8') <= 4096)
+  assert.ok(fanNtfy.message.includes('a'.repeat(100)))
+  ok('each channel applies its own full-message budget')
 
   console.log(`\n${passed} checks passed`)
 } finally {

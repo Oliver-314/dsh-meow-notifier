@@ -8,6 +8,20 @@ All notable changes to this project are documented here. The format follows
 
 Nothing yet.
 
+## [1.5.2] - 2026-12-27
+
+### Changed
+
+- Raise the MeoW full-message limit from 260 to 1490 characters and let
+  compact notifications use the remaining 180-character bar budget (including
+  the notification title), keeping as much of the reply as fits instead of
+  stopping at the first sentence; truncated bodies end with `…`.
+- Render full messages per channel: ntfy uses an independent 4096-byte UTF-8
+  budget and enables Markdown via `markdown: true`, while MeoW keeps its
+  1490-character ceiling and Bark keeps its existing limits.
+- Bump the package version to 1.5.2 and cover the new length limits and
+  per-channel composition in the style and channel tests.
+
 ## [1.5.1] - 2026-12-26
 
 ### Added

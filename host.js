@@ -47,8 +47,10 @@ const QUESTION_DELAY_MS = 1500
 const IDLE_GRACE_MS = 400
 
 const MAX_QUEUE = 12
-const MAX_MESSAGE_CHARS = 260
-const MAX_SNIPPET_CHARS = 160
+/** MeoW's full notification body is capped at 1490 characters. */
+const MAX_MESSAGE_CHARS = 1490
+/** Keep enough source detail for the largest channel budget (ntfy, bytes). */
+const MAX_SNIPPET_CHARS = 4096
 
 /** Minutes between periodic status pushes while a task is still running. */
 const PERIODIC_MIN_MINUTES = 5
@@ -57,10 +59,11 @@ const PERIODIC_DEFAULT_MINUTES = 30
 
 /** Delivery styles offered in the settings page. */
 const MESSAGE_STYLES = ['full', 'compact', 'status']
-/** Compact bodies stay inside this many characters so phone clients do not cut them. */
-const COMPACT_MSG_CHARS = 160
-/** Longest single-sentence excerpt a compact body keeps. */
-const COMPACT_EXCERPT_CHARS = 96
+/** Compact title + body stay inside MeoW's 180-character notification bar. */
+const COMPACT_BAR_CHARS = 180
+
+/** ntfy accepts at most 4096 UTF-8 bytes in the message body. */
+const NTFY_MAX_MESSAGE_BYTES = 4096
 
 /** ntfy topics are letters, digits, dashes, and underscores, up to 64 chars. */
 const NTFY_TOPIC_PATTERN = /^[-_A-Za-z0-9]{1,64}$/u
@@ -98,18 +101,64 @@ function charCount(value) {
   return Array.from(String(value ?? '')).length
 }
 
+/** Cut to a code-point budget, reserving one character for the ellipsis. */
+function truncateCharsWithEllipsis(value, maxChars) {
+  const text = String(value ?? '')
+  const limit = Math.max(0, Number(maxChars))
+  if (charCount(text) <= limit) return text
+  if (limit === 0) return ''
+  if (limit === 1) return '…'
+  return `${clampChars(text, limit - 1)}…`
+}
+
+/** Cut to a UTF-8 byte budget without splitting a character. */
+function truncateUtf8BytesWithEllipsis(value, maxBytes) {
+  const text = String(value ?? '')
+  const limit = Math.max(0, Number(maxBytes))
+  if (Buffer.byteLength(text, 'utf8') <= limit) return text
+  const ellipsis = '…'
+  const ellipsisBytes = Buffer.byteLength(ellipsis, 'utf8')
+  if (limit <= ellipsisBytes) return ellipsisBytes <= limit ? ellipsis : ''
+  const budget = limit - ellipsisBytes
+  let out = ''
+  let used = 0
+  for (const character of Array.from(text)) {
+    const bytes = Buffer.byteLength(character, 'utf8')
+    if (used + bytes > budget) break
+    out += character
+    used += bytes
+  }
+  return `${out}${ellipsis}`
+}
+
+/**
+ * Apply the channel body limits to a full message. When no option is passed,
+ * the MeoW character limit is used. ntfy instead passes `maxBytes` so its
+ * 4096-byte allowance is independent of MeoW's 1490-character ceiling.
+ */
+function clampFullText(value, options = {}) {
+  let text = String(value ?? '')
+  const maxChars = options.maxChars
+    ?? (options.maxBytes === undefined ? MAX_MESSAGE_CHARS : undefined)
+  if (maxChars !== undefined && Number.isFinite(Number(maxChars))) {
+    text = truncateCharsWithEllipsis(text, Number(maxChars))
+  }
+  if (options.maxBytes !== undefined && Number.isFinite(Number(options.maxBytes))) {
+    text = truncateUtf8BytesWithEllipsis(text, Number(options.maxBytes))
+  }
+  return text
+}
+
 /** Collapse whitespace and shorten for a notification body. */
 function shorten(value, max) {
   const text = String(value ?? '').replace(/\s+/gu, ' ').trim()
-  return text.length > max ? `${Array.from(text).slice(0, max).join('')}…` : text
+  return truncateCharsWithEllipsis(text, max)
 }
 
-/** First sentence of a reply, collapsed and cut to `max` characters. */
-function summarize(value, max) {
+/** Collapse reply detail for the one-line compact notification, keeping as much as fits. */
+function compactDetail(value, max) {
   const clean = String(value ?? '').replace(/\s+/gu, ' ').trim()
-  if (!clean) return ''
-  const firstSentence = clean.match(/^[^。！？!?\n]{1,80}[。！？!?]/u)
-  return clampChars(firstSentence ? firstSentence[0] : clean, max)
+  return truncateCharsWithEllipsis(clean, max)
 }
 
 /** Convert an unknown thrown value into a readable message. */
@@ -302,31 +351,35 @@ function projectOf(session) {
 /**
  * Compose one notification body in the configured style.
  *
- * `full` keeps the historical layout (a long summary may be cut by the phone
- * client). `compact` fits the body and title inside the roughly 180 characters
- * a MeoW notification shows, keeping one sentence of the reply. `status` drops
- * the reply entirely and reports only what happened and where.
+ * `full` keeps the historical layout. `compact` fits the notification title
+ * plus the body inside MeoW's 180-character bar and keeps as much of the reply
+ * as fits instead of dropping it after the first sentence. `status` drops the
+ * reply entirely and reports only what happened and where.
  *
  * @param style - `full`, `compact`, or `status`.
  * @param parts - status label, session label, title, project, and detail text.
+ * @param options - optional `maxChars`/`maxBytes` (full style) and
+ *   `notificationTitle` (compact bar budget).
  * @returns the message body.
  */
-export function composeMessage(style, parts) {
+export function composeMessage(style, parts, options = {}) {
   const { statusLabel, header, sessionTitle, project, detail } = parts
   const title = clampChars(sessionTitle || '会话', 40)
   if (style === 'status') return clampChars(`${statusLabel} · ${title}`, 120)
   if (style === 'full') {
-    const lines = [`${header}：${sessionTitle}`]
+    const lines = [`${header}：${sessionTitle || '会话'}`]
     if (project) lines.push(`项目：${project}`)
     if (detail) lines.push('', detail)
-    const text = lines.join('\n')
-    return charCount(text) > MAX_MESSAGE_CHARS ? `${clampChars(text, MAX_MESSAGE_CHARS)}…` : text
+    return clampFullText(lines.join('\n'), options)
   }
+  const notificationTitle = options.notificationTitle ?? parts.notificationTitle ?? ''
+  const barBudget = Math.max(1, COMPACT_BAR_CHARS - charCount(notificationTitle))
   const head = `${statusLabel} · ${title}`
   const projectLine = project ? `项目：${clampChars(project, 22)}` : ''
   const prefix = projectLine ? `${head}\n${projectLine}` : head
-  const budget = Math.max(24, COMPACT_MSG_CHARS - charCount(prefix) - 1)
-  const excerpt = detail ? summarize(detail, Math.min(budget, COMPACT_EXCERPT_CHARS)) : ''
+  if (charCount(prefix) >= barBudget) return truncateCharsWithEllipsis(prefix, barBudget)
+  const detailBudget = barBudget - charCount(prefix) - 1
+  const excerpt = detail && detailBudget >= 1 ? compactDetail(detail, detailBudget) : ''
   return [head, projectLine, excerpt].filter(Boolean).join('\n')
 }
 
@@ -778,7 +831,7 @@ async function sendMeow(job, state) {
   if (!nickname) return { ok: false, error: '未填写 MeoW 昵称' }
   const payload = {
     title: job.title,
-    msg: job.msg,
+    msg: truncateCharsWithEllipsis(job.msg, MAX_MESSAGE_CHARS),
   }
   if (job.url) payload.url = job.url
   if (state.category) payload.category = state.category
@@ -870,7 +923,8 @@ async function sendNtfy(job, state) {
   const payload = {
     topic,
     title: clampChars(job.title, 250),
-    message: clampChars(job.msg, 4096),
+    message: truncateUtf8BytesWithEllipsis(job.msg, NTFY_MAX_MESSAGE_BYTES),
+    markdown: true,
     priority: urgent ? 4 : 3,
     tags: tagsFor(job.kind),
   }
@@ -929,7 +983,20 @@ export async function deliver(job, state) {
   }
   const results = await Promise.all(channels.map(async (channel) => {
     try {
-      const outcome = await channel.send(job, state)
+      // Full bodies differ by channel: MeoW uses 1490 characters, ntfy uses
+      // 4096 UTF-8 bytes. Re-render the full style for ntfy when the job keeps
+      // its source parts; direct callers/tests without parts still get bounded
+      // by the sender fallbacks.
+      const outgoing = channel.id === 'ntfy' && job.style && job.parts
+        ? {
+            ...job,
+            msg: composeMessage(job.style, job.parts, {
+              maxBytes: NTFY_MAX_MESSAGE_BYTES,
+              notificationTitle: job.title,
+            }),
+          }
+        : job
+      const outcome = await channel.send(outgoing, state)
       return {
         id: channel.id,
         label: channel.label,
@@ -1052,17 +1119,20 @@ class Notifier {
   push(kind, session, title, statusLabel, detail) {
     const configured = this.store.state.messageStyle
     const style = MESSAGE_STYLES.includes(configured) ? configured : DEFAULTS.messageStyle
-    const msg = composeMessage(style, {
+    const parts = {
       statusLabel,
       header: sessionLabel(session),
       sessionTitle: titleOf(this.ctx, session),
       project: projectOf(session),
       detail,
-    })
+    }
+    const msg = composeMessage(style, parts, { notificationTitle: title })
     return this.enqueue({
       kind,
       title,
       msg,
+      style,
+      parts,
       url: shareableUrl(this.ctx),
     })
   }
